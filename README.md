@@ -45,16 +45,16 @@ pytest
 ComaSpec/         the package
   Core/           Coma, ComaFactory, Molecule, Observer
   Profiles/       density / temperature / velocity / electron profiles
-  Geometry/       spherical ray tracer, beam geometry
+  Geometry/       placeholder; the spherical ray tracer is in RTSolvers/ShellRays.py
   Spectroscopy/   MolecularLine, BuiltinLines, LAMDA/HITRAN/CDMS readers,
                   line profiles, line optics
   Rates/          excitation mechanisms + rate-matrix assembly
   Populations/    StatisticalEquilibriumSolver, NonLTESolver
   RTSolvers/      RTSolver / FormalRTSolver + Local EP, spherical Λ,
-                  SphericalFormalSolver (+ deferred stubs)
+                  SphericalFormalSolver
   Results/        MeanRadiationField, NonLTESolution, FormalSolution, Spectrum
-  Instruments/    beam pattern, MIRO / ALMA
+  Instruments/    beam pattern, spectral window, ALMA
   Utils/          Constants, Indices, Numerics, Units, Validation
   Tests/          Unit / Integration / Benchmarks
-examples/         runnable end-to-end examples
+examples/         tutorials, solver validation, paper reproductions
 ```
