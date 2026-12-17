@@ -1,7 +1,8 @@
 """`SphericalFormalSolver` — emergent spectra of a spherical coma by long characteristics.
 
 For every line of sight from the instrument (impact parameter `b`) the ray is
-followed from the observer-side outer boundary back through the shells
+followed from the observer, or from the observer-side outer boundary if the
+observer is outside the coma, back through the shells
 (`ShellRayTracer.observer_rays`), each shell chord split into `n_sub` pieces
 with the line-of-sight velocity linear within a piece, which makes the profile
 average along the piece exact (`profile_path`; design D19). At a model
@@ -47,11 +48,11 @@ class SphericalFormalSolver(FormalRTSolver):
     def n_sub(self):
         return self.tracer.n_sub
 
-    def intensity(self, coma, molecule, lines, impact_parameter, nu):
+    def intensity(self, coma, molecule, lines, impact_parameter, nu, *, distance=None):
         nu = np.asarray(nu, dtype=np.float64)
         order = coma.inner_to_outer_indices()
         grid = SortedGrid(coma, order)
-        rays = self.tracer.observer_rays(grid, impact_parameter)
+        rays = self.tracer.observer_rays(grid, impact_parameter, distance)
         states = [line_state(coma, molecule, line, background_temperature=self.background_temperature)
                   for line in lines]
         sigma = states[0].sigma_v[order]                   # velocity space: line-independent

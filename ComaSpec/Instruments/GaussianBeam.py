@@ -14,8 +14,19 @@ average at radius `theta` is analytic,
 
     ``<B>(theta) = exp[-theta² (a+b)/2] I0[theta² (b-a)/2] = exp(-a theta²) i0e[theta² (b-a)/2]``
 
-with `i0e` the exponentially scaled Bessel function, finite at any radius. This
-is the restoring beam of an ALMA image (FITS `BMAJ`, `BMIN`, `BPA`) and the main
+with `i0e` the exponentially scaled Bessel function, finite at any radius.
+
+About a point `theta0` away from the beam centre (a beam pointed off the
+nucleus) a circular beam, ``a = b``, averages to
+
+    ``<B>(theta) = exp[-a (theta - theta0)²] i0e[2 a sin(theta) sin(theta0)]``
+
+from ``sin²(gamma/2) = sin²((theta - theta0)/2) + sin(theta) sin(theta0) sin²(phi/2)``
+for the separation `gamma` on the sphere: the offset may be large, only the beam
+has to be narrow. An elliptical beam would also need the direction of the offset
+and is not supported off centre.
+
+This is the restoring beam of an ALMA image (FITS `BMAJ`, `BMIN`, `BPA`) and the main
 lobe of a single-dish antenna.
 """
 
@@ -76,10 +87,17 @@ class GaussianBeam(BeamPattern):
         w = x * np.cos(self.bpa) - y * np.sin(self.bpa)
         return np.exp(-FOUR_LN2 * ((u / self.bmaj) ** 2 + (w / self.bmin) ** 2))
 
-    def radial_response(self, theta):
-        theta2 = np.asarray(theta, dtype=np.float64) ** 2
+    def radial_response(self, theta, offset=0.0):
         a = FOUR_LN2 / self.bmaj**2
         b = FOUR_LN2 / self.bmin**2
+        if offset != 0.0:
+            if self.bmaj != self.bmin:
+                raise ValidationError("an elliptical beam cannot be averaged off its centre: "
+                                      "use a circular beam with a pointing offset")
+            theta = np.asarray(theta, dtype=np.float64)
+            return (np.exp(-a * (theta - offset) ** 2)
+                    * i0e(2.0 * a * np.sin(theta) * np.sin(offset)))
+        theta2 = np.asarray(theta, dtype=np.float64) ** 2
         return np.exp(-a * theta2) * i0e(0.5 * (b - a) * theta2)
 
     def __repr__(self) -> str:

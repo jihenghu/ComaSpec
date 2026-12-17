@@ -11,7 +11,8 @@ does it once:
 
 1. the lines of sight and the model frequencies come from the instrument —
    `observer.sky_quadrature(r_min=R_N, r_max=R_out)` and
-   `observer.model_frequencies(window)` (design D17);
+   `observer.model_frequencies(window)` (design D17). An observer closer than
+   `R_out` is inside the coma and sees only the gas in front of it (design D20);
 2. the molecule's lines that can emit in the window are selected;
 3. the subclass returns ``(I, I_end)`` from :meth:`intensity`, the emergent
    intensity and what entered each ray at its far end;
@@ -77,7 +78,8 @@ class FormalRTSolver(ABC):
             raise ValidationError(f"{self.name}: no line of {molecule.name} falls in "
                                   f"{nu.min() / 1e9:.6f}-{nu.max() / 1e9:.6f} GHz")
 
-        intensity, boundary = self.intensity(coma, molecule, lines, quadrature.impact_parameter, nu)
+        intensity, boundary = self.intensity(coma, molecule, lines, quadrature.impact_parameter, nu,
+                                             distance=observer.distance)
         solution = FormalSolution(
             intensity=intensity, boundary=boundary, impact_parameter=quadrature.impact_parameter,
             frequency=nu, lines=[line.name for line in lines],
@@ -110,8 +112,12 @@ class FormalRTSolver(ABC):
         return c * (np.asarray(nu, dtype=np.float64) / line.nu_ul - 1.0) + self.velocity_offset
 
     @abstractmethod
-    def intensity(self, coma, molecule, lines, impact_parameter, nu):
-        """``(I, I_end)``, each `(nray, nnu)` [W m^-2 Hz^-1 sr^-1], for the given lines."""
+    def intensity(self, coma, molecule, lines, impact_parameter, nu, *, distance=None):
+        """``(I, I_end)``, each `(nray, nnu)` [W m^-2 Hz^-1 sr^-1], for the given lines.
+
+        `distance` [m] from the nucleus centre is where the rays are received
+        when it is inside the coma; `None` is an infinitely distant observer.
+        """
 
     def __repr__(self) -> str:
         return (f"{self.name}(velocity_offset={self.velocity_offset:g}, "

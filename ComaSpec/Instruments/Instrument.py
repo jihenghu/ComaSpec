@@ -12,8 +12,9 @@ to the instrument, around the step that belongs to the formal solver:
 
        ``S_beam(nu) = ∫ I_nu(b) <B>(b/Delta) 2 pi b db / Delta² ≈ sum_k w_k I_nu(b_k)``
 
-   with `Delta` the observer-coma distance and `<B>` the azimuthally averaged
-   beam (`BeamPattern.radial_response`);
+   with `Delta` the observer-coma distance and `<B>` the beam averaged about the
+   nucleus (`BeamPattern.radial_response`), from which it may point away by
+   `pointing_offset`;
 2. the formal solver integrates the intensity along those rays on the model
    frequencies the instrument asks for;
 3. `observe(...)` reduces the ray intensities to the instrument's `Spectrum`.
@@ -49,14 +50,24 @@ class SkyQuadrature:
 
 
 class Instrument(Observer, ABC):
-    """Abstract instrument: an observer at `distance` [m] with a `beam`."""
+    """Abstract instrument: an observer at `distance` [m] with a `beam`.
 
-    def __init__(self, *, distance, beam, metadata=None):
+    `distance` is measured from the nucleus centre and may lie inside the coma.
+    `pointing_offset` [rad] is the angle between the beam centre and the nucleus
+    centre as the observer sees them; by symmetry its direction does not matter.
+    """
+
+    def __init__(self, *, distance, beam, pointing_offset=0.0, metadata=None):
         if distance is None:
             raise ValidationError("an instrument needs the observer-coma distance [m]")
         if not isinstance(beam, BeamPattern):
             raise ValidationError("beam must be a BeamPattern")
         super().__init__(distance=distance, beam=beam, metadata=metadata)
+        self.pointing_offset = float(pointing_offset)
+        if not (np.isfinite(self.pointing_offset) and self.pointing_offset >= 0.0
+                and self.pointing_offset + beam.extent < 0.5 * np.pi):
+            raise ValidationError("pointing_offset must be non-negative, and the whole beam "
+                                  "must look toward the nucleus side (within 90 deg of it)")
 
     def projected(self, angle):
         """Projected length at the coma [m] of a sky angle [rad] (small angles)."""
@@ -65,35 +76,63 @@ class Instrument(Observer, ABC):
     def sky_quadrature(self, *, r_min, r_max=None, n_ray=64, n_inner=4):
         """Impact parameters and weights covering the beam.
 
-        Gauss-Legendre in `b` on ``[0, r_min]`` (`n_inner` rays; `r_min` is
-        normally the nucleus radius, inside which rays end on the nucleus) and
-        in `ln b` on ``[r_min, b_max]`` (`n_ray` rays), where `b_max` is the
-        projected `beam.extent`, or `r_max` (the outer coma radius) if smaller.
-        The `ln b` nodes follow the ~1/b coma column density.
+        A direction at angle `psi` from the nucleus centre has impact parameter
+        ``b = D sin(psi)`` and solid angle ``2 pi sin(psi) dpsi``. The range is
+        where the beam responds, `beam.extent` on either side of
+        `pointing_offset`, cut at `r_max` (the outer coma radius). It is split
+        at `r_min`, normally the nucleus radius, inside which rays end on the
+        nucleus:
+
+        * ``b > r_min``: `n_ray` Gauss-Legendre nodes in `ln b`, which follow
+          the ~1/b coma column density;
+        * ``b < r_min``: nodes in `b`, `n_ray` of them if the nucleus is a
+          noticeable part of the beam range, `n_inner` if it is a speck in it.
+
+        A beam that lies on one side of `r_min` has only that piece.
         """
 
         r_min = float(r_min)
-        b_beam = float(self.projected(self.beam.extent))
-        b_max = b_beam if r_max is None else min(float(r_max), b_beam)
-        if not (np.isfinite(r_min) and 0.0 < r_min < b_max):
-            raise ValidationError(f"need 0 < r_min < b_max, got r_min={r_min}, b_max={b_max}")
+        D, extent, offset = self.distance, self.beam.extent, self.pointing_offset
+        if not (np.isfinite(r_min) and 0.0 < r_min < D):
+            raise ValidationError(f"need 0 < r_min < distance, got r_min={r_min}, distance={D}")
+        b_lo = float(D * np.sin(max(0.0, offset - extent)))
+        b_beam = float(D * np.sin(offset + extent))
+        b_max = b_beam
+        if r_max is not None:
+            if not r_min < float(r_max):
+                raise ValidationError(f"need r_min < r_max, got r_min={r_min}, r_max={r_max}")
+            b_max = min(float(r_max), b_beam)
+        if not b_lo < b_max:
+            raise ValidationError(f"the beam misses the coma: it starts at b = {b_lo:g} m")
 
-        x, w = np.polynomial.legendre.leggauss(int(n_inner))
-        b_in = 0.5 * r_min * (x + 1.0)
-        w_in = 0.5 * r_min * w * b_in
-        x, w = np.polynomial.legendre.leggauss(int(n_ray))
-        s_lo, s_hi = np.log(r_min), np.log(b_max)
-        b_out = np.exp(0.5 * (s_hi - s_lo) * (x + 1.0) + s_lo)
-        w_out = 0.5 * (s_hi - s_lo) * w * b_out**2
+        b, w = [], []
+        n_in = n_out = 0
+        if b_lo < r_min:
+            b_hi = min(r_min, b_max)
+            n_in = int(n_ray if b_hi - b_lo > 0.01 * (b_max - b_lo) else n_inner)
+            x, weight = np.polynomial.legendre.leggauss(n_in)
+            half = 0.5 * (b_hi - b_lo)
+            b.append(b_lo + half * (x + 1.0))
+            w.append(half * weight * b[-1])
+        if b_max > r_min:
+            n_out = int(n_ray)
+            x, weight = np.polynomial.legendre.leggauss(n_out)
+            s_lo, s_hi = np.log(max(r_min, b_lo)), np.log(b_max)
+            half = 0.5 * (s_hi - s_lo)
+            b.append(np.exp(s_lo + half * (x + 1.0)))
+            w.append(half * weight * b[-1] ** 2)
 
-        b = np.concatenate([b_in, b_out])
-        weight = (2.0 * np.pi * np.concatenate([w_in, w_out]) / self.distance**2
-                  * self.beam.radial_response(b / self.distance))
+        b = np.concatenate(b)
+        psi = np.arcsin(b / D)
+        # 2 pi sin(psi) dpsi = 2 pi b db / (D² cos(psi))
+        weight = (2.0 * np.pi * np.concatenate(w) / (D**2 * np.cos(psi))
+                  * self.beam.radial_response(psi, offset))
         return SkyQuadrature(
             impact_parameter=np.ascontiguousarray(b),
             weight=np.ascontiguousarray(weight),
-            metadata={"r_min": r_min, "b_max": b_max, "truncated_by_r_max": b_max < b_beam,
-                      "n_inner": int(n_inner), "n_ray": int(n_ray)},
+            metadata={"r_min": r_min, "b_min": b_lo, "b_max": b_max,
+                      "truncated_by_r_max": b_max < b_beam, "n_inner": n_in, "n_ray": n_out,
+                      "pointing_offset": offset},
         )
 
     @staticmethod

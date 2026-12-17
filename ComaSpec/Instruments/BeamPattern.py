@@ -25,12 +25,14 @@ class BeamPattern(ABC):
         """`B(x, y)` at sky offsets `x` (east), `y` (north) [rad]; peak one."""
 
     @abstractmethod
-    def radial_response(self, theta):
-        """Azimuthal average of `B` at angular radius `theta` [rad].
+    def radial_response(self, theta, offset=0.0):
+        """Average of `B` over the circle of angular radius `theta` [rad] about a
+        point `offset` [rad] away from the beam centre.
 
-        For a source that is symmetric about the beam centre (a spherical coma
-        observed towards its nucleus) the beam-weighted flux reduces to
-        ``S = ∫ I(theta) <B>(theta) 2 pi theta dtheta``.
+        For a source that is symmetric about that point (a spherical coma about
+        its nucleus) the beam-weighted flux reduces to
+        ``S = ∫ I(theta) <B>(theta) 2 pi sin(theta) dtheta``. With `offset` zero
+        the beam points at the nucleus.
         """
 
     @property

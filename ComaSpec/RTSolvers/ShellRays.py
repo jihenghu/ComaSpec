@@ -1,6 +1,6 @@
 """Ray tracing through spherical shells: the long-characteristic kernel shared by
 `SphericalLambdaSolver` (rays from every cell over directions) and
-`SphericalFormalSolver` (parallel observer rays at impact parameters); design D19.
+`SphericalFormalSolver` (observer rays at impact parameters); design D19.
 
 From a point at radius ``r_i`` a ray is followed backwards along ``d``,
 ``eta = d·r_hat`` its direction cosine. At path length ``s`` it is at radius
@@ -26,7 +26,8 @@ change vanishes, the Sobolev resonance length when it is large.
 
 Observer rays (`observer_rays`) are the same record with the receiving point on
 the observer-side outer boundary, ``r_i = R_out`` and ``eta = -sqrt(1 - b²/R_out²)``,
-so ``u`` is the gas velocity toward the observer.
+or at the observer itself, ``r_i = D``, when it is inside the coma (design D20);
+``u`` is the gas velocity toward the observer.
 
 `profile_path` is geometry and profiles: it depends on the grid, the velocity
 and the Doppler widths, not on the populations. `transfer` applies opacity and
@@ -113,24 +114,34 @@ class ShellRayTracer:
         return {"eta": eta, "weight": weight, "s_c": s_c, "b2": b2, "s_end": s_end, "r_i": r_i}
 
     @staticmethod
-    def observer_rays(grid, impact_parameter):
-        """Parallel lines of sight at impact parameters `b` [m] (sorted grid).
+    def observer_rays(grid, impact_parameter, distance=None):
+        """Lines of sight at impact parameters `b` [m] (sorted grid).
 
-        Each is received at the observer-side outer boundary and followed back
-        to the far boundary, or to the nucleus surface where ``b < R_N``; the
-        record has the layout of :meth:`rays` (``"hits"`` marks nucleus-bound rays).
+        An observer at `distance` [m] from the nucleus centre inside the coma
+        receives the rays where it is, so only the gas in front of it counts.
+        From outside (``distance >= R_out``, or `None`: infinitely far) they
+        are received at the observer-side outer boundary. Each ray is followed
+        back to the far boundary, or to the nucleus surface where ``b < R_N``;
+        the record has the layout of :meth:`rays` (``"hits"`` marks nucleus-bound
+        rays).
         """
 
         b = np.asarray(impact_parameter, dtype=np.float64)
         R_N, R_out = grid.rb[0], grid.rb[-1]
-        if b.ndim != 1 or np.any(b < 0.0) or np.any(b >= R_out):
-            raise ValidationError(f"impact parameters must lie in [0, R_out = {R_out:g} m)")
+        r_i = R_out if distance is None else min(float(distance), R_out)
+        if not r_i > R_N:
+            raise ValidationError(f"the observer (distance {distance:g} m) must be outside "
+                                  f"the nucleus (R_N = {R_N:g} m)")
+        if b.ndim != 1 or np.any(b < 0.0) or np.any(b >= r_i):
+            raise ValidationError(f"impact parameters must lie in [0, {r_i:g} m), the radius "
+                                  "at which the rays are received")
         b2 = b**2
-        s_c = np.sqrt(R_out**2 - b2)                  # receiving point to closest approach
+        s_c = np.sqrt(r_i**2 - b2)                    # receiving point to closest approach
         hits = b < R_N
-        s_end = np.where(hits, s_c - np.sqrt(np.maximum(R_N**2 - b2, 0.0)), 2.0 * s_c)
-        return {"eta": -s_c / R_out, "weight": np.ones_like(b), "s_c": s_c, "b2": b2,
-                "s_end": s_end, "r_i": R_out, "hits": hits}
+        s_end = np.where(hits, s_c - np.sqrt(np.maximum(R_N**2 - b2, 0.0)),
+                         s_c + np.sqrt(np.maximum(R_out**2 - b2, 0.0)))
+        return {"eta": -s_c / r_i, "weight": np.ones_like(b), "s_c": s_c, "b2": b2,
+                "s_end": s_end, "r_i": r_i, "hits": hits}
 
     @staticmethod
     def transfer(dtau, emission, I_end):
