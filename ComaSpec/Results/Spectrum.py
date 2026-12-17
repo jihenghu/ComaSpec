@@ -1,7 +1,7 @@
 """`Spectrum` — the instrument-comparable output of a synthetic observation.
 
 Members are populated only when computed: a single-dish radiometer such as
-MIRO fills `ta`, an interferometer such as ALMA fills `flux_density` [Jy/beam]
+MIRO fills `ta` and `ta_continuum`, an interferometer such as ALMA fills `flux_density` [Jy/beam]
 and its Rayleigh-Jeans `tb`. Every populated array has the shape of
 `frequency`, ``(nbin,)``, so ``len(ta) = len(bins)``. A new instrument adds a
 member here; the formal solver's interface is unchanged.
@@ -19,14 +19,16 @@ class Spectrum:
 
     * `frequency` `(nbin,)` [Hz] — bin (channel) centres;
     * `velocity` `(nbin,)` [m s^-1] — radio velocity about the reference frequency;
-    * `ta` `(nbin,)` [K] — antenna temperature;
+    * `ta` `(nbin,)` [K] — antenna temperature of the line, continuum removed;
+    * `ta_continuum` `(nbin,)` [K] — antenna temperature without the line (nucleus and
+      background); ``ta + ta_continuum`` is the total a radiometer receives;
     * `tb` `(nbin,)` [K] — brightness temperature (Rayleigh-Jeans for ALMA);
     * `flux_density` `(nbin,)` [Jy/beam];
     * `metadata` — instrument, window and processing details.
     """
 
     def __init__(self, *, frequency, velocity=None, ta=None, tb=None, flux_density=None,
-                 metadata=None):
+                 ta_continuum=None, metadata=None):
         self.frequency = as_float64_c(frequency, name="frequency", ndim=1)
         shape = self.frequency.shape
         self.velocity = None if velocity is None else as_float64_c(velocity, name="velocity", shape=shape)
@@ -34,6 +36,8 @@ class Spectrum:
         self.tb = None if tb is None else as_float64_c(tb, name="tb", shape=shape)
         self.flux_density = (None if flux_density is None
                              else as_float64_c(flux_density, name="flux_density", shape=shape))
+        self.ta_continuum = (None if ta_continuum is None
+                             else as_float64_c(ta_continuum, name="ta_continuum", shape=shape))
         if self.ta is None and self.tb is None and self.flux_density is None:
             raise ValidationError("a Spectrum needs at least one of ta, tb, flux_density")
         self.metadata = {} if metadata is None else dict(metadata)

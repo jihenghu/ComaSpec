@@ -53,17 +53,8 @@ class ALMAInstrument(Instrument):
     """
 
     def __init__(self, *, distance, beam, spectral_windows, flux_recovery=1.0, metadata=None):
-        super().__init__(distance=distance, beam=beam, metadata=metadata)
-        if isinstance(spectral_windows, SpectralWindow):
-            spectral_windows = [spectral_windows]
-        self.spectral_windows = list(spectral_windows)
-        if not self.spectral_windows:
-            raise ValidationError("at least one spectral window is required")
-        if not all(isinstance(w, SpectralWindow) for w in self.spectral_windows):
-            raise ValidationError("spectral_windows must be SpectralWindow objects")
-        names = [w.name for w in self.spectral_windows]
-        if len(set(names)) != len(names):
-            raise ValidationError(f"spectral window names must be unique, got {names}")
+        super().__init__(distance=distance, beam=beam, spectral_windows=spectral_windows,
+                         metadata=metadata)
         self.flux_recovery = float(flux_recovery)
         if not (np.isfinite(self.flux_recovery) and 0.0 < self.flux_recovery <= 1.0):
             raise ValidationError("flux_recovery must be in (0, 1]")
@@ -101,32 +92,14 @@ class ALMAInstrument(Instrument):
         return cls(distance=distance, beam=beam, spectral_windows=window,
                    flux_recovery=flux_recovery, metadata=info)
 
-    # --- windows ---------------------------------------------------------------
-    def spectral_window(self, window=None):
-        """A window by name (or the window itself); the only one if `None`."""
-
-        if isinstance(window, SpectralWindow):
-            return window
-        if window is None:
-            if len(self.spectral_windows) != 1:
-                raise ValidationError("several spectral windows: name the one to use")
-            return self.spectral_windows[0]
-        for w in self.spectral_windows:
-            if w.name == window:
-                return w
-        raise KeyError(f"no spectral window {window!r}; have {[w.name for w in self.spectral_windows]}")
-
-    def model_frequencies(self, window=None, **kwargs):
-        """Model grid [Hz] the formal solver should evaluate for `window`."""
-        return self.spectral_window(window).model_frequencies(**kwargs)
-
     # --- observation ---------------------------------------------------------------
-    def observe(self, intensity, *, quadrature, nu, window=None, continuum=None):
+    def observe(self, intensity, *, quadrature, nu, window=None, continuum=None, boundary=None):
         """Jy/beam spectrum of the nucleus pixel on the window's channels.
 
         `intensity` `(nray, nnu)` [W m^-2 Hz^-1 sr^-1] is the bin-averaged
         intensity on `quadrature`'s rays at the model frequencies `nu`, in the
-        comet rest frame; `continuum` is subtracted when given.
+        comet rest frame; `continuum` is subtracted when given. `boundary`, the
+        continuum behind the line, is not used: the cube is continuum-subtracted.
         """
 
         window = self.spectral_window(window)

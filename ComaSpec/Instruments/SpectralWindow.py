@@ -13,6 +13,11 @@ function before the Fourier transform. With native channel spacing `delta` and
     ``hanning``:  ``R(x) = ½ sinc(x) + ¼ [sinc(x-1) + sinc(x+1)]``     FWHM 2 delta
 
 (`sinc(x) = sin(pi x)/(pi x)`, each divided by `delta` to make it a density).
+A chirp-transform spectrometer such as MIRO's has no lag window. Its channels
+are modelled as adjacent rectangles,
+
+    ``boxcar``:   ``R(x) = 1`` for ``|x| < 1/2``, else 0               FWHM 1 delta
+
 Averaging `N` adjacent native channels (`channel_average`, the SDM
 `NUM_BIN`) gives output channels of width ``channel_width = N delta`` whose
 response is the mean of `N` native responses offset by ``m - (N-1)/2``. For
@@ -37,7 +42,7 @@ import numpy as np
 from ..Utils.Constants import c
 from ..Utils.Validation import ValidationError, as_float64_c
 
-WINDOW_FUNCTIONS = ("uniform", "hanning")
+WINDOW_FUNCTIONS = ("uniform", "hanning", "boxcar")
 
 #: Half-width of the response kept when weighting a model grid, in native
 #: channels. The Hanning response falls as x^-3, so beyond 16 channels less
@@ -46,7 +51,7 @@ DEFAULT_SUPPORT = 16
 
 
 class SpectralWindow:
-    """Uniformly spaced channels with an FX-correlator channel response.
+    """Uniformly spaced channels and their frequency response.
 
     Parameters
     ----------
@@ -56,7 +61,7 @@ class SpectralWindow:
     nu_ref
         Reference (rest) frequency of the velocity axis [Hz].
     window_function
-        ``"hanning"`` (ALMA default) or ``"uniform"``.
+        ``"hanning"`` (ALMA default), ``"uniform"`` or ``"boxcar"`` (MIRO).
     channel_average
         Native channels averaged per output channel (SDM `NUM_BIN`).
     rms
@@ -136,6 +141,8 @@ class SpectralWindow:
             xm = x - (m - 0.5 * (N - 1))
             if self.window_function == "hanning":
                 response += 0.5 * np.sinc(xm) + 0.25 * (np.sinc(xm - 1.0) + np.sinc(xm + 1.0))
+            elif self.window_function == "boxcar":
+                response += np.where(np.abs(xm) < 0.5, 1.0, 0.0)
             else:
                 response += np.sinc(xm)
         return response / (N * self.native_width)
@@ -192,7 +199,13 @@ class SpectralWindow:
             raise ValidationError("model grid does not cover the channel responses; "
                                   "use model_frequencies()")
         dnu = nu[None, :] - self.frequency[:, None]
-        W = np.where(np.abs(dnu) <= half, self.channel_response(dnu) * step[0], 0.0)
+        if self.window_function == "boxcar":
+            # the edges fall on or between the nodes: weight each bin by its overlap
+            edge = 0.5 * self.channel_width
+            overlap = np.minimum(dnu + 0.5 * step[0], edge) - np.maximum(dnu - 0.5 * step[0], -edge)
+            W = np.maximum(overlap, 0.0) / self.channel_width
+        else:
+            W = np.where(np.abs(dnu) <= half, self.channel_response(dnu) * step[0], 0.0)
         area = W.sum(axis=1)
         W /= area[:, None]
         metadata = {"support_native_channels": support,

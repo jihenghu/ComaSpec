@@ -19,7 +19,7 @@ does it once:
 4. the continuum is subtracted, ``ΔI = I - I_end`` — the CMB, or the nucleus
    continuum seen through the coma, as in a continuum-subtracted cube or an
    ON-OFF spectrum;
-5. ``observer.observe(ΔI, ...)`` turns the rays into the instrument's
+5. ``observer.observe(ΔI, boundary=I_end, ...)`` turns the rays into the instrument's
    `Spectrum`, which carries the `FormalSolution` in its metadata.
 
 A subclass implements only `intensity`: `SphericalFormalSolver` by long
@@ -86,7 +86,7 @@ class FormalRTSolver(ABC):
             metadata={"solver": repr(self), "velocity_offset": self.velocity_offset},
         )
         spectrum = observer.observe(solution.line_intensity, quadrature=quadrature, nu=nu,
-                                    window=window)
+                                    window=window, boundary=solution.boundary)
         spectrum.metadata.update({"formal_solver": repr(self), "formal_solution": solution,
                                   "lines": solution.lines, "velocity_offset": self.velocity_offset})
         return spectrum

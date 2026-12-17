@@ -21,7 +21,8 @@ to the instrument, around the step that belongs to the formal solver:
 
 The intensity handed back is the *line* intensity: the continuum and background
 (CMB, nucleus) are removed first, as an ON-OFF single-dish spectrum or a
-continuum-subtracted interferometric cube do.
+continuum-subtracted interferometric cube do. The continuum is handed over
+separately (`boundary`) for an instrument that also reports it.
 """
 
 from __future__ import annotations
@@ -34,6 +35,7 @@ import numpy as np
 from ..Core.Observer import Observer
 from ..Utils.Validation import ValidationError, as_float64_c
 from .BeamPattern import BeamPattern
+from .SpectralWindow import SpectralWindow
 
 
 @dataclass(frozen=True)
@@ -55,9 +57,11 @@ class Instrument(Observer, ABC):
     `distance` is measured from the nucleus centre and may lie inside the coma.
     `pointing_offset` [rad] is the angle between the beam centre and the nucleus
     centre as the observer sees them; by symmetry its direction does not matter.
+    `spectral_windows` is one `SpectralWindow` or several with different names.
     """
 
-    def __init__(self, *, distance, beam, pointing_offset=0.0, metadata=None):
+    def __init__(self, *, distance, beam, pointing_offset=0.0, spectral_windows=None,
+                 metadata=None):
         if distance is None:
             raise ValidationError("an instrument needs the observer-coma distance [m]")
         if not isinstance(beam, BeamPattern):
@@ -68,6 +72,16 @@ class Instrument(Observer, ABC):
                 and self.pointing_offset + beam.extent < 0.5 * np.pi):
             raise ValidationError("pointing_offset must be non-negative, and the whole beam "
                                   "must look toward the nucleus side (within 90 deg of it)")
+        if isinstance(spectral_windows, SpectralWindow):
+            spectral_windows = [spectral_windows]
+        self.spectral_windows = [] if spectral_windows is None else list(spectral_windows)
+        if spectral_windows is not None and not self.spectral_windows:
+            raise ValidationError("at least one spectral window is required")
+        if not all(isinstance(w, SpectralWindow) for w in self.spectral_windows):
+            raise ValidationError("spectral_windows must be SpectralWindow objects")
+        names = [w.name for w in self.spectral_windows]
+        if len(set(names)) != len(names):
+            raise ValidationError(f"spectral window names must be unique, got {names}")
 
     def projected(self, angle):
         """Projected length at the coma [m] of a sky angle [rad] (small angles)."""
@@ -91,8 +105,14 @@ class Instrument(Observer, ABC):
         A beam that lies on one side of `r_min` has only that piece.
         """
 
+        return self._beam_quadrature(self.beam, r_min=r_min, r_max=r_max, n_ray=n_ray,
+                                     n_inner=n_inner)
+
+    def _beam_quadrature(self, beam, *, r_min, r_max, n_ray, n_inner):
+        """`sky_quadrature` for one `beam` at the instrument's pointing."""
+
         r_min = float(r_min)
-        D, extent, offset = self.distance, self.beam.extent, self.pointing_offset
+        D, extent, offset = self.distance, beam.extent, self.pointing_offset
         if not (np.isfinite(r_min) and 0.0 < r_min < D):
             raise ValidationError(f"need 0 < r_min < distance, got r_min={r_min}, distance={D}")
         b_lo = float(D * np.sin(max(0.0, offset - extent)))
@@ -126,7 +146,7 @@ class Instrument(Observer, ABC):
         psi = np.arcsin(b / D)
         # 2 pi sin(psi) dpsi = 2 pi b db / (D² cos(psi))
         weight = (2.0 * np.pi * np.concatenate(w) / (D**2 * np.cos(psi))
-                  * self.beam.radial_response(psi, offset))
+                  * beam.radial_response(psi, offset))
         return SkyQuadrature(
             impact_parameter=np.ascontiguousarray(b),
             weight=np.ascontiguousarray(weight),
@@ -151,13 +171,32 @@ class Instrument(Observer, ABC):
             intensity = intensity - np.asarray(continuum, dtype=np.float64)
         return quadrature.weight @ intensity
 
-    @abstractmethod
+    # --- windows ---------------------------------------------------------------
+    def spectral_window(self, window=None):
+        """A window by name (or the window itself); the only one if `None`."""
+
+        if isinstance(window, SpectralWindow):
+            return window
+        if window is None:
+            if len(self.spectral_windows) != 1:
+                raise ValidationError("several spectral windows: name the one to use")
+            return self.spectral_windows[0]
+        for w in self.spectral_windows:
+            if w.name == window:
+                return w
+        raise KeyError(f"no spectral window {window!r}; have {[w.name for w in self.spectral_windows]}")
+
     def model_frequencies(self, window=None, **kwargs):
-        """Model frequencies [Hz] the formal solver evaluates for `window`."""
+        """Model grid [Hz] the formal solver should evaluate for `window`."""
+        return self.spectral_window(window).model_frequencies(**kwargs)
 
     @abstractmethod
     def observe(self, intensity, *, quadrature, nu, **kwargs):
-        """Reduce ray intensities `(nray, nnu)` on model frequencies `nu` to a `Spectrum`."""
+        """Reduce ray intensities `(nray, nnu)` on model frequencies `nu` to a `Spectrum`.
+
+        The formal solver passes the line intensity, and as `boundary` the
+        continuum `(nray, nnu)` each ray started from.
+        """
 
 
 __all__ = ["Instrument", "SkyQuadrature"]

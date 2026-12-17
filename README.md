@@ -24,7 +24,7 @@ Coma → Molecule/MolecularLine → LineProfile → Rates → RT (Local EP / Sph
 ```
 
 The spherical Λ-iteration solver is implemented. Monte Carlo and plane-parallel
-DISORT solvers and the MIRO instrument are planned. The design rules live in the
+DISORT solvers are planned. The design rules live in the
 [design spec](https://github.com/jihenghu/ComaSpec/blob/529ae27/ComaSpec-project-design-spec-v2.md).
 
 ## Install (development)
@@ -53,7 +53,7 @@ ComaSpec/         the package
   RTSolvers/      RTSolver / FormalRTSolver + Local EP, spherical Λ,
                   SphericalFormalSolver
   Results/        MeanRadiationField, NonLTESolution, FormalSolution, Spectrum
-  Instruments/    beam pattern, spectral window, ALMA
+  Instruments/    beam pattern, spectral window, ALMA, MIRO
   Utils/          Constants, Indices, Numerics, Units, Validation
   Tests/          Unit / Integration / Benchmarks
 examples/         tutorials, solver validation, paper reproductions
