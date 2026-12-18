@@ -69,7 +69,8 @@ Both need the optional `pydisort` and `torch` packages (`pip install -e ".[disor
 ## `papers/Lee2011_67P/`
 
 - `lee2011.py` — what the notebooks share: the three comae (parameters, velocity and
-  temperature profiles, `build_coma`) and the values read from Lee et al. Figs. 5 and 6
+  temperature profiles, `build_coma`), the seven-level ortho-H₂O molecule with the Buffa et al.
+  power-law collisions (`seven_level_water`), and the values read from Lee et al. Figs. 5–8
 - `01_seven_level.ipynb` — Lee et al. (2011) 67P at 1.3, 2.5 and 3.5 AU with the seven
   lowest ortho-H₂O levels: the coma (Figs. 1–2), power-law fits to the Buffa et al. H₂O–H₂O
   cross-sections of all nine lines, Zakharov et al. solar pumping, the non-LTE iteration history,
@@ -80,8 +81,10 @@ Both need the optional `pydisort` and `torch` packages (`pip install -e ".[disor
   table fit (`"buffa2000_fit"`, β = −1.00) and the same power law with β = −0.17 (`"lee2011"`),
   the shallow end of the range Lee et al. quote
 
-Still to come: `03_line_profiles.ipynb`, Lee et al. Figs. 7 and 8 (observer distance and
-viewing direction) with `MIROInstrument`.
+- `03_seven_level_line_profiles.ipynb` — Lee et al. Figs. 7 and 8 with `MIROInstrument`: the
+  557 GHz antenna temperature looking at the nucleus from 10 to 10⁵ km, and at 100 km with the
+  beam turned off the limb, next to values read from the paper; why the continuum off the
+  limb differs, and what the absorption at 3.5 AU says about the ortho share (issue #3)
 
 ## Running them
 

@@ -1,7 +1,8 @@
 """Shared setup of the Lee et al. (2011) 67P notebooks in this directory.
 
 Lee, von Allmen, Kamp, Gulkis & Davidsson (2011, Icarus 215, 721): the three
-comae of their Sec. 3 and the values read by eye from their Figs. 5 and 6.
+comae of their Sec. 3, the seven-level ortho-H2O molecule with its H2O-H2O
+collisions, and the values read by eye from their Figs. 5 to 8.
 
 Import it after the repository root is on `sys.path`.
 """
@@ -12,10 +13,15 @@ import numpy as np
 
 from ComaSpec.Core.BackgroundGas import BackgroundGas
 from ComaSpec.Core.ComaFactory import make_coma
+from ComaSpec.Core.Molecule import Molecule
 from ComaSpec.Core.Nucleus import Nucleus
 from ComaSpec.Populations.PopulationInitializer import LTEInitializer
 from ComaSpec.Profiles.DensityProfile import DensityProfile
 from ComaSpec.Profiles.ElectronProfile import ElectronProfile
+from ComaSpec.Spectroscopy import WaterCollisionRates as wcr
+from ComaSpec.Spectroscopy.BuiltinPumping import ZAKHAROV2007_ORTHO_H2O
+from ComaSpec.Spectroscopy.CollisionData import CollisionData
+from ComaSpec.Spectroscopy.Lamda import Lamda
 
 R_NUCLEUS = 1.7e3          # m
 R_OUTER = 1.0e9            # m (10^6 km)
@@ -52,6 +58,72 @@ LEE_FIG6 = {
           (4.2e3, 16.5), (6e3, 13.5), (8.5e3, 11), (1.4e4, 9.5), (2e4, 9), (3e4, 8),
           (6e4, 7.2), (1e5, 6.8), (1e6, 6.7)],
 }
+
+# Fig. 7, nadir view, total antenna temperature [K] by eye (a few K): observer distance [km] ->
+# (continuum, line minimum, line maximum). The maximum is the continuum where there is no
+# emission peak.
+LEE_FIG7 = {
+    3.5: {10: (153, 71, 153), 1e3: (124, 15, 131), 3e3: (28, 8, 44), 1e4: (3, 1, 9)},
+    2.5: {10: (188, 26, 188), 1e3: (153, 3, 172), 3e3: (35, 1, 84), 1e4: (4, 0, 29)},
+    1.3: {10: (281, 42, 281), 1e3: (228, 3, 257), 3e3: (52, 3, 126), 1e4: (7, 1, 46)},
+}
+
+# Fig. 8, observer at 100 km, total antenna temperature [K] by eye: view -> (continuum, maximum).
+LEE_FIG8 = {
+    3.5: {"tangential": (76, 92), "tangential + HWHM": (40, 63), "tangential + FWHM": (5.5, 37)},
+    2.5: {"tangential": (94, 152), "tangential + HWHM": (49, 133), "tangential + FWHM": (7, 119)},
+    1.3: {"tangential": (141, 228), "tangential + HWHM": (73, 197), "tangential + FWHM": (10, 171)},
+}
+
+# Buffa et al. (2000) Table 1, H2O-H2O de-excitation cross-sections [A^2] of the nine lines
+# among the seven lowest ortho levels; NaN = not tabulated.
+T_BUFFA = np.array([100., 200., 300., 400., 500., 600., 700., 800.])
+SIGMA_BUFFA = {
+    "1_1_0-1_0_1": [292.4, 135.2, 91.6, 71.3, 59.5, 51.8, 46.4, 42.3],
+    "2_1_2-1_0_1": [324.8, 162.3, 114.3, 90.9, 76.3, 66.1, 58.5, 52.4],
+    "2_2_1-1_1_0": [216.2, 151.0, 125.4, 108.8, 96.4, 86.8, 79.0, 72.5],
+    "2_2_1-2_1_2": [232.7, 118.6, 83.2, 65.5, 54.3, 46.4, 40.5, 36.0],
+    "3_0_3-2_1_2": [262.7, 138.7, 98.9, 79.0, 66.5, 57.6, 50.9, 45.7],
+    "3_1_2-2_2_1": [68.4, 43.8, 30.2, 22.7, np.nan, np.nan, np.nan, np.nan],
+    "3_1_2-3_0_3": [220.4, 143.2, 102.0, 78.7, 64.1, 54.1, 47.0, 41.7],
+    "3_2_1-2_1_2": [65.7, 60.2, 59.0, 56.9, 54.1, 51.1, 48.2, 45.4],
+    "3_2_1-3_1_2": [232.3, 161.4, 117.2, 90.9, 74.1, 62.6, 54.2, 47.9],
+}
+
+
+def fit_power_law(T, sigma):
+    """``sigma = a T^b`` by linear least squares on ``(ln T, ln sigma)``: ``(a, b)``."""
+
+    ok = np.isfinite(sigma)
+    b, ln_a = np.polyfit(np.log(T[ok]), np.log(sigma[ok]), 1)
+    return np.exp(ln_a), b
+
+
+#: Lee's Eq. (2), ``sigma = a T^b`` [A^2], fitted to each line of `SIGMA_BUFFA`.
+SIGMA_FIT = {name: fit_power_law(T_BUFFA, np.array(s)) for name, s in SIGMA_BUFFA.items()}
+
+
+def seven_level_water():
+    """The seven lowest ortho-H2O levels of LAMDA `oh2o@daniel` and their nine lines, with
+    Zakharov et al. (2007) solar pumping and the `SIGMA_FIT` H2O-H2O collisions, as in
+    `01_seven_level.ipynb`."""
+
+    lamda = Lamda.parse("oh2o@daniel.dat").molecule()
+    water = Molecule(name="oh2o-7level", levels=lamda.levels[:7],
+                     transitions=[line for line in lamda.transitions if line.level_upper < 7],
+                     mass=lamda.mass, reduced_mass=lamda.reduced_mass,
+                     parent="H2O", spin_isomer="ortho")
+    water.attach_solar_pumping(ZAKHAROV2007_ORTHO_H2O)
+    T = wcr.POWER_LAW_TEMPERATURES
+    datasets = []
+    for line in water.transitions:
+        a, b = SIGMA_FIT[line.label]
+        datasets.append(CollisionData(
+            partner="H2O", level_upper=line.level_upper, level_lower=line.level_lower,
+            temperatures=T, k_ul=wcr.thermal_speed(T) * a * T**b * 1e-20,
+            source="Buffa et al. (2000) Table 1, sigma = a T^b fit"))
+    water.collision_datasets = datasets
+    return water
 
 
 class LeeVelocity:

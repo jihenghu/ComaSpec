@@ -15,7 +15,6 @@ from pathlib import Path
 import numpy as np
 import pytest
 
-from ComaSpec.Core import Molecule
 from ComaSpec.Instruments import MIROInstrument, miro_window
 from ComaSpec.Instruments.MIROInstrument import MIRO_BEAM_FWHM
 from ComaSpec.Populations.NonLTESolver import NonLTESolver
@@ -24,56 +23,39 @@ from ComaSpec.Rates import (ElectronCollision, MolecularCollision, RadiativeAbso
 from ComaSpec.RTSolvers import LocalEscapeProbabilitySolver, SphericalFormalSolver
 from ComaSpec.RTSolvers.RTSolver import line_state
 from ComaSpec.RTSolvers.ShellRays import ShellRayTracer, SortedGrid
-from ComaSpec.Spectroscopy import Lamda
-from ComaSpec.Spectroscopy import WaterCollisionRates as wcr
-from ComaSpec.Spectroscopy.BuiltinPumping import ZAKHAROV2007_ORTHO_H2O
-from ComaSpec.Spectroscopy.CollisionData import CollisionData
 
 pytestmark = pytest.mark.integration
 
 LEE_SETUP = Path(__file__).resolve().parents[3] / "examples" / "papers" / "Lee2011_67P"
 KM = 1.0e3
 
-# sigma = a T^b [A^2], fits to Buffa et al. (2000) Table 1 made in `01_seven_level.ipynb`
-SIGMA_FIT = {
-    "1_1_0-1_0_1": (1.877e4, -0.922), "2_1_2-1_0_1": (1.649e4, -0.864), "2_2_1-1_1_0": (2.373e3, -0.518),
-    "2_2_1-2_1_2": (1.345e4, -0.887), "3_0_3-2_1_2": (1.170e4, -0.832), "3_1_2-2_2_1": (2.691e3, -0.790),
-    "3_1_2-3_0_3": (1.028e4, -0.818), "3_2_1-2_1_2": (1.457e2, -0.165), "3_2_1-3_1_2": (9.297e3, -0.780),
-}
 
+def lee2011():
+    """The shared setup of the Lee et al. (2011) notebooks."""
 
-def collisions(line):
-    T = wcr.POWER_LAW_TEMPERATURES
-    a, b = SIGMA_FIT[line.label]
-    return CollisionData(partner="H2O", level_upper=line.level_upper, level_lower=line.level_lower,
-                         temperatures=T, k_ul=wcr.thermal_speed(T) * a * T**b * 1e-20, source="Buffa fit")
+    sys.path.insert(0, str(LEE_SETUP))
+    try:
+        import lee2011 as module
+    finally:
+        sys.path.remove(str(LEE_SETUP))
+    return module
 
 
 @lru_cache(maxsize=None)
 def water():
-    full = Lamda.parse("oh2o@daniel.dat").molecule()
-    molecule = Molecule(name="oh2o-7level", levels=full.levels[:7],
-                        transitions=[t for t in full.transitions if t.level_upper < 7],
-                        mass=full.mass, reduced_mass=full.reduced_mass, parent="H2O", spin_isomer="ortho")
-    molecule.attach_solar_pumping(ZAKHAROV2007_ORTHO_H2O)
-    molecule.collision_datasets = [collisions(line) for line in molecule.transitions]
-    return molecule
+    return lee2011().seven_level_water()
 
 
 @lru_cache(maxsize=None)
 def coma_at(r_h):
     """The converged coma at `r_h` [AU]."""
 
-    sys.path.insert(0, str(LEE_SETUP))
+    setup = lee2011()
+    ncell, setup.NCELL = setup.NCELL, 60
     try:
-        import lee2011
+        coma = setup.build_coma(r_h, water(), ortho_para_ratio=3.0)
     finally:
-        sys.path.remove(str(LEE_SETUP))
-    ncell, lee2011.NCELL = lee2011.NCELL, 60
-    try:
-        coma = lee2011.build_coma(r_h, water(), ortho_para_ratio=3.0)
-    finally:
-        lee2011.NCELL = ncell
+        setup.NCELL = ncell
     solver = NonLTESolver(rt_solver=LocalEscapeProbabilitySolver(), tolerance=1e-4, max_iter=200,
                           mechanisms=[SpontaneousEmission(), StimulatedEmission(), RadiativeAbsorption(),
                                       MolecularCollision(), ElectronCollision(), SolarPumping()])
