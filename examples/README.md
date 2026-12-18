@@ -23,7 +23,7 @@ Notebooks start with a number so that a directory lists them in reading order.
 | 1x | the coma | `11` |
 | 2x | line profile and optics | `21`-`23` |
 | 3x | excitation: rates, statistical equilibrium, non-LTE | `31`-`33` |
-| 4x | synthetic observations | `41`-`42` |
+| 4x | synthetic observations | `40`-`42` |
 
 ## `tutorials/`
 
@@ -41,6 +41,9 @@ Notebooks start with a number so that a directory lists them in reading order.
   fraction, `⟨β⟩`, `jBar`), which mechanism makes which feature, how the thermalization
   radius scales with Q and how much of that is radiative trapping, what plain Λ-iteration
   costs as the line thickens, and the same controller driven by either RT solver
+- `40_first_spectrum.ipynb` — start here for spectra: the shortest way from a coma to a
+  spectrum, then the same spectrum redone by hand from the lines of sight, non-LTE in place of
+  LTE, and an observer inside the coma; every step written out line by line
 - `41_spectrum_alma.ipynb` — `ALMAInstrument` and `SphericalFormalSolver`: HDO 241.56 GHz in
   3I/ATLAS from a distant observer; the restoring beam, the Hanning channel response, the lines
   of sight the beam asks for, the Jy/beam spectrum in LTE and non-LTE, and what
