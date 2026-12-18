@@ -34,7 +34,7 @@ pytestmark = pytest.mark.integration
 LEE_SETUP = Path(__file__).resolve().parents[3] / "examples" / "papers" / "Lee2011_67P"
 KM = 1.0e3
 
-# sigma = a T^b [A^2], fits to Buffa et al. (2000) Table 1 made in `seven_level.ipynb`
+# sigma = a T^b [A^2], fits to Buffa et al. (2000) Table 1 made in `01_seven_level.ipynb`
 SIGMA_FIT = {
     "1_1_0-1_0_1": (1.877e4, -0.922), "2_1_2-1_0_1": (1.649e4, -0.864), "2_2_1-1_1_0": (2.373e3, -0.518),
     "2_2_1-2_1_2": (1.345e4, -0.887), "3_0_3-2_1_2": (1.170e4, -0.832), "3_1_2-2_2_1": (2.691e3, -0.790),
