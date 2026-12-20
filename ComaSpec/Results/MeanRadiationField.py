@@ -22,7 +22,7 @@ class MeanRadiationField:
       transmission to the outer boundary or the nucleus surface for the
       spherical Λ solver;
     * `lambda_star` — the cell's coupling to its own source function, so that
-      ``jBar = lambda_star * S + (everything else)``; ``1 - <beta>`` locally;
+      ``jBar = lambda_star * S + (everything else)``; ``<1 - beta>`` locally;
     * `lambda_operator` — the full ``Λ_ij`` `(ncell, ncell, ntransition)` of the
       spherical Λ solver, with ``jBar_i = sum_j Λ_ij S_j + jBar^boundary_i``;
     * `inverted` — bool mask of cells whose opacity was negative and was

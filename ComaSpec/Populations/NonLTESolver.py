@@ -43,9 +43,10 @@ takes `lambda_star` from the field and hands the mechanisms
 
 (`MeanRadiationField.accelerated`), so the local part of the transfer is solved
 together with the populations. The rate equations stay linear and the fixed
-point is the same; for the local escape-probability solver, ``Λ* = 1 - <beta>``
-is the whole local operator and ALI becomes the net-radiative-bracket form
-``A_ul <beta>``. A field without `lambda_star` (the DISORT cross-check) runs
+point is the same; for the local escape-probability solver, ``Λ* = <1 - beta>``
+(computed as ``<(1 - beta)/tau · tau>``, the same way as its trapped term, so
+it stays accurate where the line is optically thin) is the whole local
+operator, and ALI becomes the net-radiative-bracket form ``A_ul <beta>``. A field without `lambda_star` (the DISORT cross-check) runs
 under plain Λ-iteration with the default `acceleration="auto"`.
 """
 
@@ -105,9 +106,12 @@ class NonLTESolver:
         request (``"acceleration_requested"``) and what was applied to the
         last field (``"acceleration"``; a solver either always or never
         returns `lambda_star`, so this holds for every iteration), and under
-        ALI how often `jBar_eff` was clipped at zero over the whole run
-        (``"ali_clipped"``, ``"ali_clip_depth"``; see
-        `MeanRadiationField.accelerated`).
+        ALI how often `jBar_eff` was clipped at zero: ``"ali_clipped"`` is
+        summed over every iteration of the solve (clipped entries times
+        iterations, so it grows with the iteration count), and
+        ``"ali_clip_depth"`` is the largest relative depth seen in any
+        iteration (see `MeanRadiationField.accelerated`). Both are reset by
+        `solve`; calling `step` directly keeps adding to them.
     """
 
     def __init__(
