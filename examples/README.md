@@ -67,7 +67,14 @@ Notebooks start with a number so that a directory lists them in reading order.
   direction quadrature), a radiative nucleus, populations converged with each, and what the
   non-scattering DISORT cross-check refuses
 
-Both need the optional `pydisort` and `torch` packages (`pip install -e ".[disort]"`).
+- `03_ali_convergence.ipynb` — accelerated Λ-iteration against plain Λ-iteration for the
+  seven-level Lee et al. (2011) water model at 3.5, 2.5 and 1.3 AU under both solvers: true error
+  against a 1e-10 reference per iteration and per wall time, residual vs true error, iterations,
+  times and speed-ups, `jBar_eff` clips, the 557 GHz `T_ex` of the common fixed point, and the
+  answer to issue #5. It only reads the cache in `ali_convergence/`, written by
+  `ali_convergence.py` (`RECOMPUTE = True` reruns it)
+
+`01` and `02` need the optional `pydisort` and `torch` packages (`pip install -e ".[disort]"`).
 
 ## `papers/Lee2011_67P/`
 
