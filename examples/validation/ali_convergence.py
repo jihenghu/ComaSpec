@@ -40,6 +40,11 @@ Usage (from the repository root)::
     python examples/validation/ali_convergence.py --all --acceleration ali --jobs 3
     python examples/validation/ali_convergence.py --all --reference --jobs 3
 
+The iteration is deterministic: with the default tolerance the ALI study run and the reference
+are the same computation, and the notebook checks that they are bitwise equal. ALI clips of
+``jBar_eff`` are stored per step (``ali_clipped``, ``ali_clip_depth``) when the controller
+reports them.
+
 The defaults are those of the study: 100 cells, tolerance 1e-10, at most 2000 iterations
 for the local solver and 300 iterations or one hour for the spherical one, four threads per
 process.
@@ -184,12 +189,21 @@ def run(r_h, rt, *, acceleration="none", tag="study", ncell=NCELL, tolerance=TOL
 
     population = [coma.population.copy()]
     residual, t_rt, t_se, t_step = [], [], [], []
+    clipped, clip_depth = [], []           # ALI clips of jBar_eff per step (zero when plain)
+    applied = "none"
+    controller.ali_clipped, controller.ali_clip_depth = 0, 0.0   # as NonLTESolver.solve does
     stop = "max_iter"
     start = time.perf_counter()
     for k in range(max_iter):
+        before = controller.ali_clipped
+        controller.ali_clip_depth = 0.0                 # depth of this step alone
         t0 = time.perf_counter()
-        _, res = controller.step(coma, molecule, floor=floor)
+        field, res = controller.step(coma, molecule, floor=floor)
         dt = time.perf_counter() - t0
+        if hasattr(controller, "applied_acceleration"):
+            applied = controller.applied_acceleration(field)
+        clipped.append(controller.ali_clipped - before)
+        clip_depth.append(controller.ali_clip_depth)
         population.append(coma.population.copy())
         residual.append(res)
         t_rt.append(timed.last)
@@ -207,6 +221,7 @@ def run(r_h, rt, *, acceleration="none", tag="study", ncell=NCELL, tolerance=TOL
     wall = time.perf_counter() - start
 
     residual = np.array(residual)
+    clipped, clip_depth = np.array(clipped, dtype=np.int64), np.array(clip_depth)
     below = np.flatnonzero(residual <= NOTEBOOK_TOLERANCE)
     summary = dict(
         r_h=r_h, rt=rt, acceleration=acceleration, tag=tag, ncell=coma.ncell,
@@ -214,6 +229,9 @@ def run(r_h, rt, *, acceleration="none", tag="study", ncell=NCELL, tolerance=TOL
         n_iter=int(residual.size), stop=stop, converged=stop == "converged",
         final_residual=float(residual[-1]),
         n_iter_to_1e_6=int(below[0] + 1) if below.size else None,
+        acceleration_requested=getattr(controller, "acceleration", "none"),
+        acceleration_applied=applied,
+        ali_clipped=int(clipped.sum()), ali_clip_depth=float(clip_depth.max(initial=0.0)),
         wall_time=wall, rt_time=float(np.sum(t_rt)), se_time=float(np.sum(t_se)),
         threads=threads or os.environ.get("OMP_NUM_THREADS"),
         rt_solver=repr(timed.solver), controller=repr(controller),
@@ -230,6 +248,7 @@ def run(r_h, rt, *, acceleration="none", tag="study", ncell=NCELL, tolerance=TOL
         out / f"{name}.npz",
         population=np.array(population), residual=residual, t_rt=np.array(t_rt),
         t_se=np.array(t_se), t_step=np.array(t_step), floor=floor[:, 0],
+        ali_clipped=clipped, ali_clip_depth=clip_depth,
         xcell=coma.xcell, gas_temperature=coma.gas_temperature,
         total_density=coma.total_density, energies=molecule.energies,
         degeneracies=molecule.degeneracies,
@@ -244,6 +263,53 @@ def run(r_h, rt, *, acceleration="none", tag="study", ncell=NCELL, tolerance=TOL
         print(f"[{rt} {acceleration} {r_h} AU] {stop} after {residual.size} iterations, "
               f"residual {residual[-1]:.2e}, {wall:.1f} s -> {out / name}.npz", flush=True)
     return summary
+
+
+# --- reading the cache ------------------------------------------------------------
+
+
+def load_run(r_h, rt, acceleration="none", tag="study", out=DEFAULT_OUT):
+    """One cached run: the `.npz` arrays as a dict, plus its JSON summary as ``"summary"``."""
+
+    name = run_name(tag, rt, acceleration, r_h)
+    with np.load(Path(out) / f"{name}.npz") as data:
+        run_data = {key: data[key] for key in data.files}
+    run_data["summary"] = json.loads((Path(out) / f"{name}.json").read_text())
+    return run_data
+
+
+def true_error(population, reference, floor):
+    """``max |n_k - n_ref| / max(n_ref, n_floor)`` of every iterate, over cells with gas.
+
+    `population` is ``(n_iter + 1, ncell, nlevel)``, `reference` ``(ncell, nlevel)`` and
+    `floor` ``(ncell,)``: the controller's residual with the reference in place of the
+    previous iterate.
+    """
+
+    scale = np.maximum(reference, np.asarray(floor)[:, None])
+    solved = scale > 0.0
+    change = np.abs(population[:, solved] - reference[solved])
+    return np.max(change / scale[solved], axis=1)
+
+
+def first_settled(values, threshold):
+    """Index of the first entry after which `values` never exceeds `threshold`, or None."""
+
+    above = np.flatnonzero(np.asarray(values) > threshold)
+    index = 0 if above.size == 0 else int(above[-1]) + 1
+    return index if index < len(values) else None
+
+
+def excitation_temperature(population, energies, degeneracies, upper, lower):
+    """``T_ex`` [K] of the line `upper -> lower`; NaN where inverted or empty."""
+
+    from ComaSpec.Utils.Constants import k_B
+
+    g = np.asarray(degeneracies)
+    with np.errstate(divide="ignore", invalid="ignore"):
+        ratio = population[..., lower] * g[upper] / (population[..., upper] * g[lower])
+        tex = (energies[upper] - energies[lower]) / k_B / np.log(ratio)
+    return np.where(tex > 0, tex, np.nan)
 
 
 def run_all(args, passthrough):
