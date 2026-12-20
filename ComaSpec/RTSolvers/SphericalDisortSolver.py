@@ -72,6 +72,9 @@ class SphericalDisortSolver(RTSolver):
     a non-scattering result.
     """
 
+    #: DISORT columns return no `lambda_star`: plain Λ-iteration only.
+    provides_lambda_star = False
+
     #: This solver never scatters; see the module documentation.
     scattering = False
 

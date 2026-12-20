@@ -290,7 +290,7 @@ def test_solution_reports_the_model_it_ran():
                             mechanisms=model(), tolerance=1.0e-6,
                             max_iter=50).solve(coma, molecule)
     assert solution.metadata["rt_solver"] == "LocalEscapeProbabilitySolver"
-    assert solution.metadata["acceleration"] == "none"
+    assert solution.metadata["acceleration"] == "ali"     # "auto" with a lambda_star field
     assert solution.metadata["mechanisms"][0] == "SpontaneousEmission"
     assert solution.jBar.shape == (coma.ncell, molecule.ntransition)
     assert solution.population.shape == (coma.ncell, molecule.nlevel)

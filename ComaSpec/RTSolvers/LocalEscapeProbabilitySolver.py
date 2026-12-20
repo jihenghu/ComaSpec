@@ -127,6 +127,7 @@ class LocalEscapeProbabilitySolver(RTSolver):
         shape = (coma.ncell, molecule.ntransition)
         jBar = np.empty(shape)
         escape = np.empty(shape)
+        lambda_star = np.empty(shape)
         J_ext = np.empty(shape)
         inverted = np.zeros(shape, dtype=bool)
 
@@ -136,6 +137,11 @@ class LocalEscapeProbabilitySolver(RTSolver):
             emission_measure = state.E[:, None] / gradient      # tau_S(mu) S
             beta = escape_beta(tau)
             escape[:, t] = beta @ self.mu_weights
+            # Λ* = <1 - beta>, formed as <(1 - beta)/tau · tau> like the trapped
+            # term rather than as 1 - <beta>: in a thin direction 1 - beta ≈ tau/2
+            # would lose ~eps/tau to cancellation, and Λ*·S would then differ from
+            # the trapped part of jBar by more than round-off.
+            lambda_star[:, t] = (trapped_per_tau(tau) * tau) @ self.mu_weights
             trapped = (trapped_per_tau(tau) * emission_measure) @ self.mu_weights
             jBar[:, t] = trapped + escape[:, t] * state.J_ext
             J_ext[:, t] = state.J_ext
@@ -150,7 +156,7 @@ class LocalEscapeProbabilitySolver(RTSolver):
             jBar,
             jBar_external=J_ext,
             escape_probability=escape,
-            lambda_star=1.0 - escape,
+            lambda_star=lambda_star,
             inverted=inverted,
             metadata={"solver": self.name, "n_mu": self.n_mu,
                       "nucleus_term": nucleus_term,

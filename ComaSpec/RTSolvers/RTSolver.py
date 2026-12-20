@@ -49,6 +49,9 @@ T_CMB = 2.725
 class RTSolver(ABC):
     """Compute `jBar` from `coma.population`; subclasses choose the transfer model."""
 
+    #: Whether `solve` returns `lambda_star`, which accelerated Λ-iteration needs.
+    provides_lambda_star = True
+
     def __init__(self, *, background_temperature=T_CMB):
         T = float(background_temperature)
         if not np.isfinite(T) or T < 0.0:
@@ -169,6 +172,34 @@ def trapped_per_tau(tau):
     return np.where(small, series, (safe + np.expm1(-safe)) / safe**2)
 
 
+def source_function(coma, molecule):
+    """Line source functions ``S = E/K`` of the current populations, and where they exist.
+
+    Returns `(S, defined)`, both `(ncell, ntransition)`. `S` uses the same `E` and
+    `K` as every transfer model (`line_state`), so ``lambda_star * S`` is exactly
+    the part of `jBar` that a solver's `lambda_star` describes. `defined` is
+    false where the opacity is zero or the level populations are inverted
+    (``kappa < 0``, clipped to zero opacity by `line_state`); there `S` is set to
+    zero. The division is guarded by first replacing the opacity of those cells
+    by one, so no 0/0 or inf is ever formed, even in the branch that is dropped.
+    """
+
+    shape = (coma.ncell, molecule.ntransition)
+    S = np.zeros(shape)
+    defined = np.zeros(shape, dtype=bool)
+    for t, line in enumerate(molecule.transitions):
+        # S does not depend on the incident field, so the default background
+        # temperature of `line_state` is as good as the RT solver's own.
+        state = line_state(coma, molecule, line)
+        # `line_state` already zeroes K where the populations are inverted;
+        # the inversion is excluded explicitly all the same.
+        ok = (state.K > 0.0) & ~state.inverted
+        safe_K = np.where(ok, state.K, 1.0)
+        S[:, t] = np.where(ok, state.E / safe_K, 0.0)
+        defined[:, t] = ok
+    return S, defined
+
+
 __all__ = [
     "LineState",
     "RTSolver",
@@ -177,5 +208,6 @@ __all__ = [
     "line_state",
     "planck",
     "radiation_temperature",
+    "source_function",
     "trapped_per_tau",
 ]

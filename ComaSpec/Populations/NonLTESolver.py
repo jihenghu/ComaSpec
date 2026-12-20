@@ -32,10 +32,21 @@ never reads it — and the transfer model is whichever `RTSolver` it is given, s
 the local escape-probability solver, the spherical Λ solver and the DISORT
 cross-check are interchangeable here without any change to this file.
 
-Accelerated Λ-iteration (an effective field inserted between steps 1 and 2) is a
-separate layer and is not implemented yet; this is plain Λ-iteration, which
-converges for any solver but slowly where the line is thick and `Λ*` approaches
-one.
+Accelerated Λ-iteration (ALI; Rybicki & Hummer 1991) is an effective field
+inserted between steps 1 and 2. Plain Λ-iteration converges for any solver but
+slowly where the line is thick and the cell's coupling to its own source
+function, `Λ*`, approaches one: a photon is absorbed and re-emitted in the same
+cell many times, one iteration each. With `acceleration="ali"` the controller
+takes `lambda_star` from the field and hands the mechanisms
+
+    ``jBar_eff = jBar - Λ* S_old``   and   ``A_ul (1 - Λ*)``
+
+(`MeanRadiationField.accelerated`), so the local part of the transfer is solved
+together with the populations. The rate equations stay linear and the fixed
+point is the same; for the local escape-probability solver, ``Λ* = 1 - <beta>``
+is the whole local operator and ALI becomes the net-radiative-bracket form
+``A_ul <beta>``. A field without `lambda_star` (the DISORT cross-check) runs
+under plain Λ-iteration with the default `acceleration="auto"`.
 """
 
 from __future__ import annotations
@@ -43,12 +54,16 @@ from __future__ import annotations
 import numpy as np
 
 from ..Results.NonLTESolution import NonLTESolution
+from ..RTSolvers.RTSolver import source_function
 from ..Utils.Numerics import safe_divide
 from ..Utils.Validation import ValidationError
 from .StatisticalEquilibriumSolver import StatisticalEquilibriumSolver
 
 #: Default residual floor as a fraction of each cell's total density.
 DEFAULT_FLOOR_FRACTION = 1.0e-6
+
+#: Accepted values of `NonLTESolver(acceleration=...)`.
+ACCELERATIONS = ("auto", "ali", "none")
 
 
 class NonLTESolver:
@@ -82,6 +97,17 @@ class NonLTESolver:
         orders of magnitude; `density_floor` is an optional absolute floor [m^-3].
     normalization_level, negative_tolerance
         Passed through to `StatisticalEquilibriumSolver`.
+    acceleration
+        ``"auto"`` (default): accelerated Λ-iteration whenever the radiation
+        field provides `lambda_star`, plain Λ-iteration otherwise; ``"ali"``:
+        always accelerated, an error for a field without `lambda_star`;
+        ``"none"``: plain Λ-iteration. `NonLTESolution.metadata` records the
+        request (``"acceleration_requested"``) and what was applied to the
+        last field (``"acceleration"``; a solver either always or never
+        returns `lambda_star`, so this holds for every iteration), and under
+        ALI how often `jBar_eff` was clipped at zero over the whole run
+        (``"ali_clipped"``, ``"ali_clip_depth"``; see
+        `MeanRadiationField.accelerated`).
     """
 
     def __init__(
@@ -97,7 +123,13 @@ class NonLTESolver:
         density_floor=None,
         normalization_level=None,
         negative_tolerance=1.0e-10,
+        acceleration="auto",
     ):
+        if acceleration not in ACCELERATIONS:
+            raise ValidationError(
+                f"acceleration must be one of {ACCELERATIONS}, got {acceleration!r}"
+            )
+        self.acceleration = acceleration
         if rt_solver is None or not callable(getattr(rt_solver, "solve", None)):
             raise ValidationError(
                 "rt_solver must expose solve(coma, molecule) -> MeanRadiationField"
@@ -139,8 +171,16 @@ class NonLTESolver:
     def solve(self, coma, molecule):
         """Iterate to convergence and return a `NonLTESolution`."""
 
+        if self.acceleration == "ali" and not getattr(
+            self.rt_solver, "provides_lambda_star", True
+        ):
+            raise ValidationError(
+                f"acceleration='ali' needs a radiation field with lambda_star; "
+                f"{type(self.rt_solver).__name__} does not provide one"
+            )
         self.initialize(coma, molecule)
         floor = self.residual_floor(coma)
+        self.ali_clipped, self.ali_clip_depth = 0, 0.0
         history = []
         field = None
         residual = float("inf")
@@ -166,7 +206,10 @@ class NonLTESolver:
             metadata={
                 "rt_solver": getattr(self.rt_solver, "name", type(self.rt_solver).__name__),
                 "mechanisms": list(self.se_solver.builder.mechanism_names),
-                "acceleration": "none",
+                "acceleration": self.applied_acceleration(field),
+                "acceleration_requested": self.acceleration,
+                "ali_clipped": self.ali_clipped,
+                "ali_clip_depth": self.ali_clip_depth,
                 "relaxation": self.relaxation,
                 "max_iter": self.max_iter,
                 "initializer": (
@@ -195,10 +238,30 @@ class NonLTESolver:
             floor = self.residual_floor(coma)
         previous = coma.population.copy()
         field = self.rt_solver.solve(coma, molecule)
-        equilibrium = self.se_solver.solve(coma, molecule, field)
+        driving = field
+        if self.applied_acceleration(field) == "ali":
+            # S_old: the source functions of the populations the field was made from
+            driving = field.accelerated(*source_function(coma, molecule))
+            self.ali_clipped = getattr(self, "ali_clipped", 0) + driving.metadata["ali_clipped"]
+            self.ali_clip_depth = max(getattr(self, "ali_clip_depth", 0.0),
+                                      driving.metadata["ali_clip_depth"])
+        equilibrium = self.se_solver.solve(coma, molecule, driving)
         updated = self.relax(previous, equilibrium)
         self.accept(coma, updated)
         return field, self.residual(coma.population, previous, floor)
+
+    def applied_acceleration(self, field):
+        """``"ali"`` or ``"none"``: what this controller does with `field`."""
+
+        if self.acceleration == "none" or field is None:
+            return "none"
+        has_lambda = getattr(field, "lambda_star", None) is not None
+        if self.acceleration == "ali" and not has_lambda:
+            raise ValidationError(
+                f"acceleration='ali' needs a radiation field with lambda_star; "
+                f"{type(self.rt_solver).__name__} does not provide one"
+            )
+        return "ali" if has_lambda else "none"
 
     def relax(self, previous, equilibrium):
         """``(1 - w) n^k + w n_SE``; the equilibrium field itself when `w == 1`."""
@@ -288,7 +351,7 @@ class NonLTESolver:
             f"NonLTESolver(rt_solver={self.rt_solver!r}, "
             f"mechanisms=[{', '.join(self.se_solver.builder.mechanism_names)}], "
             f"tolerance={self.tolerance:.3e}, max_iter={self.max_iter}, "
-            f"relaxation={self.relaxation})"
+            f"relaxation={self.relaxation}, acceleration={self.acceleration!r})"
         )
 
 
@@ -299,4 +362,4 @@ def _positive(value, *, name):
     return number
 
 
-__all__ = ["NonLTESolver", "DEFAULT_FLOOR_FRACTION"]
+__all__ = ["NonLTESolver", "ACCELERATIONS", "DEFAULT_FLOOR_FRACTION"]
