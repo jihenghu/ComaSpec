@@ -153,8 +153,11 @@ class LeeTemperature:
         return self.T_inf + (self.T0 - self.T_inf) * (R_NUCLEUS / np.asarray(r)) ** self.q
 
 
-def build_coma(r_h, molecule, *, ortho_para_ratio=OPR):
+def build_coma(r_h, molecule, *, ortho_para_ratio=OPR, ncell=NCELL):
     """The coma at `r_h` [AU], with `molecule` in LTE at the kinetic temperature.
+
+    `ncell` is the number of logarithmic cells between `R_NUCLEUS` and `R_OUTER`
+    (default `NCELL`); the grid depends on nothing else, so every `r_h` shares it.
 
     `ortho_para_ratio` sets how much of the water `molecule` is: a number makes
     it one spin isomer of the total water, which stays the collision partner;
@@ -168,7 +171,7 @@ def build_coma(r_h, molecule, *, ortho_para_ratio=OPR):
         water = dict(background=BackgroundGas(production_rate=case["Q"],
                                               ortho_para_ratio=ortho_para_ratio))
     return make_coma(
-        ncell=NCELL, r_nucleus=R_NUCLEUS, r_outer=R_OUTER,
+        ncell=ncell, r_nucleus=R_NUCLEUS, r_outer=R_OUTER,
         heliocentric_distance=r_h, nlevel=molecule.nlevel, molecule=molecule,
         velocity_profile=LeeVelocity(case["v0"], case["v_inf"]),
         temperature_profile=LeeTemperature(case["T0"], case["T_inf"], case["q"]),
