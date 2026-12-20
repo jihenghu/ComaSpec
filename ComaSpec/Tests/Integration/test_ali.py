@@ -241,6 +241,8 @@ def plain_iteration(rt, model, coma, molecule, *, tolerance, max_iter):
         field = without_lambda_star(rt.solve(coma, molecule))
         population = se.solve(coma, molecule, field)
         frac = np.zeros_like(population)
+        # Same bits as `safe_divide(..., fill=0, where=active)` in `NonLTESolver.accept()`:
+        # the bitwise tests below rely on it, so they fail if `accept()` changes its arithmetic.
         np.divide(population, n_tot[:, None], out=frac, where=active[:, None])
         coma.frac[:] = frac
         coma.fraction_to_population()
@@ -775,7 +777,7 @@ def test_local_lambda_star_matches_the_trapped_term():
     rest = (field.jBar - field.lambda_star * S
             - field.escape_probability * field.jBar_external
             - (0.0 if nucleus is None else nucleus))
-    assert np.max(np.abs(np.where(defined, rest, 0.0)) / field.jBar) <= 1.0e-13
+    assert np.max(np.where(defined, np.abs(rest) / field.jBar, 0.0)) <= 1.0e-13
     assert np.max(np.abs(field.lambda_star - (1.0 - field.escape_probability))) <= 1.0e-12
 
 
