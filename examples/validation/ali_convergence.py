@@ -40,6 +40,20 @@ Usage (from the repository root)::
     python examples/validation/ali_convergence.py --all --acceleration ali --jobs 3
     python examples/validation/ali_convergence.py --all --reference --jobs 3
 
+Timing benchmark (for reporting the speed-up)::
+
+    # every case and arm, one at a time, three repeats, pinned to four cores
+    python examples/validation/ali_convergence.py --benchmark 3 --cores 8 9 10 11
+
+runs the twelve (r_h, solver, arm) cases one after another (never in parallel, so they do not
+compete for memory bandwidth), ``--benchmark`` times each, with the process pinned to
+``--cores`` and ``--threads`` BLAS threads. It measures each run's true error against the cached
+``reference`` runs and writes ``<out>/timing.json``: per run, the wall time of every step, the
+iterations and time to a settled true error of 1e-3 and 1e-6 and to a residual of 1e-10, and
+the machine it ran on (CPU model, cores, memory, OS, BLAS, Python and package versions, CPU
+affinity, load average, git commit). The repeats are interleaved, so drift in the machine's
+load spreads over all cases.
+
 The iteration is deterministic: with the default tolerance the ALI study run and the reference
 are the same computation, and the notebook checks that they are bitwise equal. ALI clips of
 ``jBar_eff`` are stored per step (``ali_clipped``, ``ali_clip_depth``) when the controller
@@ -79,7 +93,9 @@ import inspect  # noqa: E402
 import json  # noqa: E402
 import platform  # noqa: E402
 import subprocess  # noqa: E402
+import tempfile  # noqa: E402
 import time  # noqa: E402
+from datetime import datetime, timezone  # noqa: E402
 from pathlib import Path  # noqa: E402
 
 import numpy as np  # noqa: E402
@@ -238,7 +254,7 @@ def run(r_h, rt, *, acceleration="none", tag="study", ncell=NCELL, tolerance=TOL
         mechanisms=[type(m).__name__ for m in controller.mechanisms],
         opr=lee2011.OPR, case=lee2011.CASES[r_h], git_commit=git_commit(),
         python=platform.python_version(), numpy=np.__version__,
-        scipy=__import__("scipy").__version__,
+        scipy=__import__("scipy").__version__, machine=machine_info(),
     )
 
     out = Path(out)
@@ -263,6 +279,116 @@ def run(r_h, rt, *, acceleration="none", tag="study", ncell=NCELL, tolerance=TOL
         print(f"[{rt} {acceleration} {r_h} AU] {stop} after {residual.size} iterations, "
               f"residual {residual[-1]:.2e}, {wall:.1f} s -> {out / name}.npz", flush=True)
     return summary
+
+
+def _cpuinfo():
+    """CPU model and physical core count from /proc/cpuinfo (Linux), else what platform gives."""
+
+    model, cores = platform.processor() or platform.machine(), set()
+    try:
+        physical = core = None
+        for line in Path("/proc/cpuinfo").read_text().splitlines():
+            key, _, value = (part.strip() for part in line.partition(":"))
+            if key == "model name":
+                model = value
+            elif key == "physical id":
+                physical = value
+            elif key == "core id":
+                core = value
+            elif not key and physical is not None:
+                cores.add((physical, core))
+                physical = core = None
+    except OSError:
+        pass
+    return model, (len(cores) or None)
+
+
+def _blas():
+    try:
+        blas = np.show_config(mode="dicts")["Build Dependencies"]["blas"]
+        return f"{blas.get('name')} {blas.get('version')}".strip()
+    except Exception:                      # numpy < 1.26 has no mode="dicts"
+        return None
+
+
+def machine_info():
+    """The machine a timing was taken on: hardware, OS, libraries and load (no host name)."""
+
+    model, physical = _cpuinfo()
+    try:
+        memory = os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES") / 2**30
+    except (ValueError, OSError, AttributeError):
+        memory = None
+    affinity = sorted(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else None
+    return dict(
+        cpu=model, physical_cores=physical, logical_cpus=os.cpu_count(),
+        memory_gib=round(memory, 1) if memory else None,
+        os=platform.platform(), python=platform.python_version(),
+        numpy=np.__version__, scipy=__import__("scipy").__version__, blas=_blas(),
+        threads={var: os.environ.get(var) for var in _THREAD_VARS},
+        cpu_affinity=affinity,
+        load_average=list(os.getloadavg()) if hasattr(os, "getloadavg") else None,
+    )
+
+
+def benchmark(repeats=3, *, cores=None, threads=4, ncell=NCELL, tolerance=TOLERANCE,
+              out=DEFAULT_OUT, verbose=True):
+    """Time every case and arm one at a time, `repeats` times; write ``<out>/timing.json``."""
+
+    if cores:
+        os.sched_setaffinity(0, cores)
+    out = Path(out)
+    refs = {(r_h, rt): load_run(r_h, rt, "ali", "reference", out)
+            for r_h in R_H for rt in RT_SOLVERS}
+    started = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    machine = machine_info()
+    records = []
+    with tempfile.TemporaryDirectory() as tmp:
+        for repeat in range(repeats):                   # interleaved repeats
+            for rt in RT_SOLVERS:
+                for r_h in R_H:
+                    for acceleration in ("none", "ali"):
+                        load = os.getloadavg()[0] if hasattr(os, "getloadavg") else None
+                        summary = run(r_h, rt, acceleration=acceleration, tag="timing",
+                                      ncell=ncell, tolerance=tolerance, out=tmp,
+                                      threads=threads, verbose=False)
+                        data = load_run(r_h, rt, acceleration, "timing", tmp)
+                        ref = refs[r_h, rt]
+                        err = true_error(data["population"], ref["population"][-1], ref["floor"])
+                        t = np.concatenate([[0.0], np.cumsum(data["t_step"])])
+                        record = dict(
+                            repeat=repeat, r_h=r_h, rt=rt, acceleration=acceleration,
+                            stop=summary["stop"], n_iter=summary["n_iter"],
+                            wall_time=summary["wall_time"], rt_time=summary["rt_time"],
+                            se_time=summary["se_time"],
+                            iter_residual_1e_6=summary["n_iter_to_1e_6"],
+                            t_step=data["t_step"].tolist(), t_rt=data["t_rt"].tolist(),
+                            load_average_before=load,
+                        )
+                        for level, key in ((1e-3, "1e_3"), (1e-6, "1e_6")):
+                            k = first_settled(err, level)
+                            record[f"iter_error_{key}"] = k
+                            record[f"time_error_{key}"] = None if k is None else float(t[k])
+                        records.append(record)
+                        if verbose:
+                            print(f"[{repeat + 1}/{repeats}] {rt:9s} {r_h} AU {acceleration:4s}: "
+                                  f"{record['n_iter']:4d} it, {record['wall_time']:7.2f} s, "
+                                  f"error 1e-6 after {record['iter_error_1e_6']} it / "
+                                  f"{record['time_error_1e_6']:.2f} s", flush=True)
+    result = dict(
+        description="ALI convergence timing: seven-level ortho-H2O (Lee et al. 2011), "
+                    "67P at 3.5/2.5/1.3 AU, cases run one at a time",
+        started_utc=started,
+        finished_utc=datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        repeats=repeats, ncell=ncell, tolerance=tolerance, threads=threads,
+        cores=list(cores) if cores else None, git_commit=git_commit(),
+        reference="the cached reference runs (ALI to 1e-10, same solver)",
+        machine=machine, runs=records,
+    )
+    (out / "timing.json").write_text(json.dumps(result, indent=1) + "\n")
+    if verbose:
+        print(f"wrote {out / 'timing.json'}", flush=True)
+    return result
 
 
 # --- reading the cache ------------------------------------------------------------
@@ -361,7 +487,17 @@ def main(argv=None):
     parser.add_argument("--all", action="store_true",
                         help="run every selected (r_h, rt) case as a separate process")
     parser.add_argument("--jobs", type=int, default=3, help="processes at once with --all")
+    parser.add_argument("--benchmark", type=int, default=0, metavar="REPEATS",
+                        help="time every case and arm one at a time, REPEATS times, and write "
+                             "timing.json")
+    parser.add_argument("--cores", type=int, nargs="+", default=None,
+                        help="CPU numbers to pin the process to (with --benchmark)")
     args = parser.parse_args(argv)
+
+    if args.benchmark:
+        benchmark(args.benchmark, cores=args.cores, threads=args.threads, ncell=args.ncell,
+                  tolerance=args.tolerance or TOLERANCE, out=args.out)
+        return 0
 
     if args.reference:
         args.acceleration = "ali"
