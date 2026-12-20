@@ -54,8 +54,8 @@ the machine it ran on (CPU model, cores, memory, OS, BLAS, Python and package ve
 affinity, load average, git commit). The repeats are interleaved, so drift in the machine's
 load spreads over all cases.
 
-The iteration is deterministic: with the default tolerance the ALI study run and the reference
-are the same computation, and the notebook checks that they are bitwise equal. ALI clips of
+The reference is an ALI run to 1e-13, tighter than the 1e-10 of the study runs, so that
+neither arm is measured against itself. ALI clips of
 ``jBar_eff`` are stored per step (``ali_clipped``, ``ali_clip_depth``) when the controller
 reports them.
 
@@ -120,7 +120,7 @@ R_H = (3.5, 2.5, 1.3)
 RT_SOLVERS = {"local": LocalEscapeProbabilitySolver, "spherical": SphericalLambdaSolver}
 NCELL = 100
 TOLERANCE = 1.0e-10
-REFERENCE_TOLERANCE = 1.0e-10
+REFERENCE_TOLERANCE = 1.0e-13      # tighter than any study run, so neither arm is its own reference
 NOTEBOOK_TOLERANCE = 1.0e-6          # stopping rule of 01_seven_level.ipynb (16 / 47 / 82)
 MAX_ITER = {"local": 2000, "spherical": 300}
 MAX_TIME = {"local": None, "spherical": 3600.0}
@@ -341,6 +341,7 @@ def benchmark(repeats=3, *, cores=None, threads=4, ncell=NCELL, tolerance=TOLERA
     refs = {(r_h, rt): load_run(r_h, rt, "ali", "reference", out)
             for r_h in R_H for rt in RT_SOLVERS}
     started = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    commit = git_commit()                               # the code being timed
     machine = machine_info()
     records = []
     with tempfile.TemporaryDirectory() as tmp:
@@ -381,8 +382,8 @@ def benchmark(repeats=3, *, cores=None, threads=4, ncell=NCELL, tolerance=TOLERA
         started_utc=started,
         finished_utc=datetime.now(timezone.utc).isoformat(timespec="seconds"),
         repeats=repeats, ncell=ncell, tolerance=tolerance, threads=threads,
-        cores=list(cores) if cores else None, git_commit=git_commit(),
-        reference="the cached reference runs (ALI to 1e-10, same solver)",
+        cores=list(cores) if cores else None, git_commit=commit,
+        reference="the cached reference runs of the same solver (ALI)",
         machine=machine, runs=records,
     )
     (out / "timing.json").write_text(json.dumps(result, indent=1) + "\n")
@@ -475,7 +476,7 @@ def main(argv=None):
     parser.add_argument("--acceleration", default="none",
                         help='passed to NonLTESolver(acceleration=...): "none", "ali", "auto"')
     parser.add_argument("--reference", action="store_true",
-                        help="the reference run: ALI to 1e-10, tag 'reference', no time cap")
+                        help="the reference run: ALI to 1e-13, tag 'reference', no time cap")
     parser.add_argument("--tag", default=None, help="file-name prefix (default: study)")
     parser.add_argument("--ncell", type=int, default=NCELL)
     parser.add_argument("--tolerance", type=float, default=None)
