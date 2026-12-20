@@ -28,6 +28,13 @@ R_OUTER = 1.0e9            # m (10^6 km)
 NCELL = 200                # logarithmic cells
 BETA_1AU = 1.042e-5        # s^-1, H2O photodissociation at 1 AU (Eq. 9)
 
+# Ortho-to-para ratio of the water (GitHub issue #3). The paper models ortho-water and
+# quotes only the total production rate Q; it does not say how Q is split. With OPR = 3
+# the modelled ortho-H2O is 3/4 of Q, and the nadir 557 GHz optical depth at 10 km,
+# 3.5 AU is 1.31, against 1.72 when all of Q is ortho; Lee et al. quote ~1.1
+# (03_seven_level_line_profiles.ipynb). The collision partner is always the total water.
+OPR = 3.0
+
 # Sec. 3.1. Q [s^-1], T_surf, T_inf [K] and v_inf [m/s] are quoted in the text;
 # T0 [K], v0 [m/s] and the cooling index q are read by eye from Fig. 1.
 CASES = {
@@ -146,12 +153,12 @@ class LeeTemperature:
         return self.T_inf + (self.T0 - self.T_inf) * (R_NUCLEUS / np.asarray(r)) ** self.q
 
 
-def build_coma(r_h, molecule, *, ortho_para_ratio):
+def build_coma(r_h, molecule, *, ortho_para_ratio=OPR):
     """The coma at `r_h` [AU], with `molecule` in LTE at the kinetic temperature.
 
     `ortho_para_ratio` sets how much of the water `molecule` is: a number makes
     it one spin isomer of the total water, which stays the collision partner;
-    `None` makes it all of the water.
+    `None` makes it all of the water. The default is `OPR` (3, issue #3).
     """
 
     case = CASES[r_h]

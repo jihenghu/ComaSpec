@@ -87,7 +87,10 @@ Both need the optional `pydisort` and `torch` packages (`pip install -e ".[disor
 - `03_seven_level_line_profiles.ipynb` — Lee et al. Figs. 7 and 8 with `MIROInstrument`: the
   557 GHz antenna temperature looking at the nucleus from 10 to 10⁵ km, and at 100 km with the
   beam turned off the limb, next to values read from the paper; why the continuum off the
-  limb differs, and what the absorption at 3.5 AU says about the ortho share (issue #3)
+  limb differs, and what the absorption at 3.5 AU says about the ortho share
+
+All three model the ortho-H₂O as 3/4 of the water (`OPR = 3` in `lee2011.py`), with the total
+water as the collision partner.
 
 ## Running them
 
