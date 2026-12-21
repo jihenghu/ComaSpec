@@ -19,6 +19,8 @@ remains a validated state container.
 
 from __future__ import annotations
 
+import inspect
+
 import numpy as np
 
 from ..Profiles.DensityProfile import DensityProfile
@@ -99,8 +101,12 @@ class ComaFactory:
             )[None, :]
             ionizing_rate, ionizing_velocity = background.production_rate, background_velocity
 
+        # cell boundaries let ElectronProfile cell-average its T_e ramp (issue #20);
+        # a user-supplied electron model without an `xbound` argument still works
+        extra = {"xbound": xbound} if _accepts_xbound(self.electron_profile.evaluate) else {}
         electron_density, electron_temperature = self.electron_profile.evaluate(
             xcell=xcell,
+            **extra,
             velocity=ionizing_velocity,
             temperature=temperature,
             production_rate=ionizing_rate,
@@ -128,6 +134,14 @@ class ComaFactory:
         )
         self.initializer.apply(coma, molecule=molecule)
         return coma.validate()
+
+
+def _accepts_xbound(evaluate):
+    try:
+        params = inspect.signature(evaluate).parameters
+    except (TypeError, ValueError):
+        return False
+    return "xbound" in params or any(p.kind is p.VAR_KEYWORD for p in params.values())
 
 
 def make_coma(

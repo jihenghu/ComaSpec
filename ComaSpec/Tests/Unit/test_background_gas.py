@@ -100,7 +100,7 @@ def test_electrons_are_made_by_the_background_not_the_trace_species():
     electrons = ElectronProfile(x_ne=0.2)
     coma = build(hdo(), production_rate=Q_HDO, velocity_profile=v, electron_profile=electrons,
                  background=BackgroundGas(production_rate=Q_W))
-    n_e, T_e = electrons.evaluate(xcell=coma.xcell, velocity=423.5, temperature=70.4,
+    n_e, T_e = electrons.evaluate(xcell=coma.xcell, xbound=coma.xbound, velocity=423.5, temperature=70.4,
                                   production_rate=Q_W, heliocentric_distance=R_H)
     assert np.allclose(coma.electron_density, n_e) and np.allclose(coma.electron_temperature, T_e)
     # without a background the trace species would set up its own (far weaker) ionosphere

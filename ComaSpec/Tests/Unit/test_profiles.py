@@ -209,3 +209,88 @@ def test_previous_solution_initializer_rejects_shape_mismatch():
         make_coma(ncell=4, r_nucleus=1e3, r_outer=1e6, production_rate=1e28,
                   heliocentric_distance=1.5, nlevel=2,
                   initializer=PreviousSolutionInitializer(frac=frac))
+
+
+# --- issue #20: the T_e ramp averaged over each radial cell -------------------------------
+
+def _log_grid(r_in, r_out, ncell):
+    xbound = np.geomspace(r_in, r_out, ncell + 1)
+    return np.sqrt(xbound[:-1] * xbound[1:]), xbound
+
+
+def test_electron_cell_mean_of_the_ramp_is_exact():
+    r_cs = 3.0e4
+    xb = np.array([1.0e4, 2.0e4, 3.0e4, 3.5e4, 5.0e4, 6.0e4, 7.0e4, 9.0e4])
+    got = ElectronProfile.ramp_fraction_cell_mean(xb, r_cs)
+    fine = [np.mean(ElectronProfile.ramp_fraction(np.linspace(a, b, 200001), r_cs))
+            for a, b in zip(xb[:-1], xb[1:])]
+    assert np.allclose(got, fine, atol=1e-6)
+    assert got[0] == got[1] == 0.0                              # wholly inside r_cs
+    assert got[-1] == 1.0                                       # wholly beyond 2 r_cs
+    assert np.isclose(got[3], (0.5 * (3.5e4 + 5.0e4) - r_cs) / r_cs)  # wholly on the ramp: midpoint
+
+
+def test_electron_point_values_without_boundaries_or_when_switched_off():
+    xcell, xbound = _log_grid(2.0e3, 5.0e8, 100)
+    kw = dict(xcell=xcell, velocity=600.0, temperature=TemperatureProfile().evaluate(xcell),
+              production_rate=4.4e25, heliocentric_distance=3.6)
+    point = ElectronProfile().evaluate(**kw)
+    off = ElectronProfile(cell_average=False).evaluate(**kw, xbound=xbound)
+    avg = ElectronProfile().evaluate(**kw, xbound=xbound)
+    assert all(np.array_equal(a, b) for a, b in zip(point, off))
+    r_cs = 1.125e6 * (1e-29 * 4.4e25) ** 0.75
+    away = (xbound[1:] <= r_cs) | (xbound[:-1] >= 2.0 * r_cs)   # cells that miss the ramp
+    assert away.any() and not away.all()
+    assert np.array_equal(avg[1][away], point[1][away])
+    changed = np.abs(avg[1] / point[1] - 1.0) > 0.0                # only cells that meet the ramp change
+    assert np.array_equal(changed, ~away)
+
+
+def test_electron_temperature_is_smooth_in_production_rate_with_cell_averaging():
+    """The slope of T_e(ln Q) at a cell centre jumps where r_cs or 2 r_cs crosses it; the cell mean has no jump."""
+    xcell, xbound = _log_grid(2.0e3, 5.0e8, 100)
+    T = TemperatureProfile().evaluate(xcell)
+    h = 1.0e-3
+    lnq = np.log(4.4e25) + np.arange(-0.4, 0.4, h)
+
+    def te(q, **extra):
+        return ElectronProfile().evaluate(xcell=xcell, velocity=600.0, temperature=T,
+                                          production_rate=q, heliocentric_distance=3.6, **extra)[1]
+
+    def worst_slope_jump(**extra):
+        t = np.array([te(np.exp(x), **extra) for x in lnq])
+        slope = np.diff(t, axis=0) / h
+        scale = np.max(np.abs(slope))
+        return np.max(np.abs(np.diff(slope, axis=0))) / scale
+
+    assert worst_slope_jump() > 0.2                  # point values: kinks, O(1) of the slope per step
+    assert worst_slope_jump(xbound=xbound) < 0.05    # cell means: slope changes by O(h) per step
+
+
+def test_electron_rejects_bad_boundaries():
+    xcell, xbound = _log_grid(2.0e3, 5.0e8, 10)
+    kw = dict(xcell=xcell, velocity=600.0, temperature=50.0, production_rate=1e26, heliocentric_distance=3.6)
+    for bad in (xbound[:-1], xbound[::-1], np.where(np.arange(11) == 3, np.nan, xbound),
+                np.r_[xbound[0], xbound[2], xbound[2:]]):
+        with pytest.raises(ValueError):
+            ElectronProfile().evaluate(**kw, xbound=bad)
+
+
+def test_make_coma_cell_averages_and_accepts_electron_models_without_boundaries():
+    from ComaSpec.Core.ComaFactory import make_coma
+
+    class PointElectrons:                            # a user model with the old signature
+        def evaluate(self, *, xcell, velocity, temperature, production_rate, heliocentric_distance):
+            return ElectronProfile(cell_average=False).evaluate(
+                xcell=xcell, velocity=velocity, temperature=temperature,
+                production_rate=production_rate, heliocentric_distance=heliocentric_distance)
+
+    kw = dict(production_rate=4.4e25, heliocentric_distance=3.6, r_nucleus=2.0e3, r_outer=5.0e8, ncell=100,
+              nlevel=2)
+    coma = make_coma(**kw)
+    old = make_coma(electron_profile=PointElectrons(), **kw)
+    want = ElectronProfile().evaluate(xcell=coma.xcell, xbound=coma.xbound, velocity=coma.radial_velocity,
+                                      temperature=coma.gas_temperature, production_rate=4.4e25,
+                                      heliocentric_distance=3.6)[1]
+    assert np.array_equal(coma.electron_temperature, want)
+    assert not np.array_equal(coma.electron_temperature, old.electron_temperature)
