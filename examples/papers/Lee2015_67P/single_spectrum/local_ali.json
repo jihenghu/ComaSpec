@@ -1,0 +1,129 @@
+{
+ "rt_solver": "local",
+ "acceleration": "ali",
+ "tag": null,
+ "converged": true,
+ "lm_steps": 8,
+ "x_hat": [
+  59.104324551825826,
+  0.12428553080525281,
+  -0.7566439846575822,
+  662.0592378891932,
+  8.986363201509457
+ ],
+ "x_sigma": [
+  0.07297663059271502,
+  0.02508131086088738,
+  0.023499509307016032,
+  4.304212156166983,
+  0.062301097718990416
+ ],
+ "cost_final": 112.47822529473618,
+ "wall_time": 134.96765883779153,
+ "counters": {
+  "nonlte_solves": 59,
+  "iterations": 779,
+  "t_rt": 111.0925120441243,
+  "t_se": 1.6461327252909541,
+  "t_formal": 22.106482041068375,
+  "t_forward": 134.96469158586115,
+  "forward_calls": 59
+ },
+ "settings": {
+  "sigma": 2.2991971050955766,
+  "window_km_s": 2.0,
+  "bin_hz": 100000.0,
+  "nucleus_K": 163.00018351018892,
+  "prior": [
+   57.564627324851145,
+   0.0,
+   -2.3025850929940455,
+   600.0,
+   8.517193191416238
+  ],
+  "sigma_prior": [
+   1.0,
+   1.0,
+   1.0,
+   600.0,
+   1.0
+  ],
+  "steps": [
+   0.001,
+   0.001,
+   0.001,
+   0.3,
+   0.001
+  ],
+  "steps_provisional": false,
+  "tolerance": 1e-08,
+  "threads": 4,
+  "cores": [
+   9,
+   10,
+   11,
+   12
+  ]
+ },
+ "retrieve_kwargs": {
+  "max_steps": 60,
+  "verbose": true
+ },
+ "started_utc": "2026-12-21T06:34:31+00:00",
+ "load_average_before": 4.087890625,
+ "machine": {
+  "cpu": "AMD EPYC 7R13 Processor",
+  "physical_cores": 16,
+  "logical_cpus": 32,
+  "memory_gib": 248.4,
+  "os": "Linux-6.8.0-1066-aws-x86_64-with-glibc2.35",
+  "python": "3.11.18",
+  "numpy": "2.4.6",
+  "scipy": "1.17.1",
+  "blas": "scipy-openblas 0.3.31.188.0",
+  "threads": {
+   "OMP_NUM_THREADS": "4",
+   "OPENBLAS_NUM_THREADS": "4",
+   "MKL_NUM_THREADS": "4",
+   "NUMEXPR_NUM_THREADS": null,
+   "VECLIB_MAXIMUM_THREADS": null
+  },
+  "cpu_affinity": [
+   9,
+   10,
+   11,
+   12
+  ],
+  "load_average": [
+   4.3046875,
+   4.40478515625,
+   5.34375
+  ]
+ },
+ "git_commit": "c13edabe1d0d4987ec7d5aa0089ea2698638bf61",
+ "recorded_checkout_commit": "c13edabe1d0d4987ec7d5aa0089ea2698638bf61",
+ "model_base_commit": "31b87144d5fb8c7aa68ab86db25cb24cbce19ca6",
+ "model_base_path": "examples/papers/Lee2015_67P/01_single_spectrum_retrieval.ipynb (sections 1-3, XinyueWang05:lane1-forward-retrieval, PR #19)",
+ "patched_notebook_commit": "4dddb7f06c066d5a593d382bfc89d4ca48b5ae58",
+ "patched_notebook_path": "examples/papers/Lee2015_67P/01_single_spectrum_retrieval.ipynb",
+ "patched_notebook_role": "archived source of the executed sections 1-3 (model_base_commit plus the two section-3 patches); not the execution HEAD",
+ "runner_path": "examples/papers/Lee2015_67P/run_retrievals.py",
+ "runner_commit": "f4212aae08922ac777a0757ba2e46a7f446d223e",
+ "harness_path": "examples/papers/Lee2015_67P/single_spectrum.py",
+ "harness_commit": "f4212aae08922ac777a0757ba2e46a7f446d223e",
+ "finished_utc": "2026-12-21T06:36:45+00:00",
+ "finished_utc_note": "started_utc + wall_time (wall_time is the measured loop time; the one extra forward for the plotted fit comes after it)",
+ "pinned_cores": [
+  9,
+  10,
+  11,
+  12
+ ],
+ "blas_threads": 4,
+ "isolation_check": {
+  "at_launch": "isolation sample 2026-12-21T06:29:25Z at launch (launched 06:29:25Z); run python PID 1569512 pinned to cores 9,10,11,12 (siblings 25,26,27,28); head c13edabe; cache <cache directory outside the checkout>\nprocesses with >2% CPU on cores 9,10,11,12 or their siblings (pid psr pcpu etimes comm):\n   3171  27 11.2 2822704 (other process)\n1215190  26  2.1 2608394 (other process)\n1546512  26 15.4    1016 (other process)\n1568432  28  8.8      43 (other process)\n1569525  10  134       3 python\nall run_retrievals processes:\n1569525 ../../../.venv311/bin/python run_retrievals.py --cores 9,10,11,12 --threads 4 --ma\nhost: load 3.23 4.67 5.99; processes >90% CPU: 3 (owner's batch of 06:19Z mostly finished; 2 unpinned workers remain on other cores)\n",
+  "at_finish": "isolation sample 2026-12-21T10:23:42Z at finish (run_retrievals.py python PID 1569525 exited after writing spherical_ali.json at ~10:22Z; note: the launch sample's header names PID 1569512, which was the nohup wrapper picked by 'pgrep | head -1' \u2014 its process table shows the python as 1569525, the PID watched every tick); cores 9,10,11,12 (siblings 25,26,27,28); head c13edabe; cache <cache directory outside the checkout>\nprocesses with >2% CPU on cores 9,10,11,12 or their siblings (pid psr pcpu etimes comm):\n2921148  12  5.0 2318713 (other process)\n3632265  11  4.2  103283 (other process)\nall run_retrievals processes:\nhost: load 5.36 5.57 5.76; processes >90% CPU: 2\nper-tick samples (every ~5 min, the run notes kept outside the repository): one run_retrievals process at every tick; the Local EP pair (06:29-06:37Z) and the spherical plain arm (06:37-08:42Z) ran with the pinned cores otherwise clear apart from short (<=1 tick) visits of unpinned jobs at 5-90 % on one core and system daemons at <=11 %; during the spherical ALI arm (08:43-10:22Z) unpinned jobs of other local processes sat on one or two of the pinned cores at 08:40-09:15Z (30-100 %), 09:36-09:42Z (two at ~127 %, one 64 % sharing the solver thread's core), 10:07Z (100 % + 43 %) and 10:17Z (202 % + 43 %); the solver's main thread stayed at 100 % of its own core at every tick.\n",
+  "criterion": "no other process above 2 % CPU on the pinned cores and exactly one run_retrievals.py process at both samples"
+ },
+ "provenance_note": "Run at recorded_checkout_commit (= git_commit) in a clean checkout, with the cache written outside the repository (run_retrievals.py --cache) so the commit is recorded without a dirty flag; one process on the pinned cores named above, isolation samples at launch and finish in isolation_check. The retrieval executed the notebook's sections 1-3 as archived at patched_notebook_commit: model_base_commit (lane 1) with two section-3 patches, (i) the forward-difference steps cell set to lane 3's delta = (1e-3, 1e-3, 1e-3, 0.3 m/s, 1e-3) with STEPS_PROVISIONAL = False and (ii) the issue #20 kink note in the section-3 text; the notebook, runner and harness are unchanged since that commit except for the --cache option of the runner. These runs replace the caches measured under contention on 2026-12-21 03:52-06:14Z (kept in single_spectrum/superseded/): states, costs and counters of those were valid (lane 3 reproduced the Local EP spectra to 1.6e-13 K, job-62ded331-aa9c-4a0a-b863-a44ebda9e419, 04:15Z), their timings were not."
+}

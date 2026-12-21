@@ -1,0 +1,130 @@
+{
+ "rt_solver": "spherical",
+ "acceleration": "none",
+ "tag": null,
+ "converged": true,
+ "lm_steps": 8,
+ "x_hat": [
+  59.0273954133205,
+  0.10376926464817403,
+  -0.7041629920341244,
+  661.7880013995725,
+  9.066893960579701
+ ],
+ "x_sigma": [
+  0.07778856184536062,
+  0.027459140503357342,
+  0.02633215542858887,
+  4.514480460112877,
+  0.06435433004064721
+ ],
+ "cost_final": 108.3267439990773,
+ "wall_time": 7757.688228508923,
+ "counters": {
+  "nonlte_solves": 57,
+  "iterations": 1529,
+  "t_rt": 7732.363604975864,
+  "t_se": 2.0613198755308986,
+  "t_formal": 23.172683340031654,
+  "t_forward": 7757.685238634236,
+  "forward_calls": 57
+ },
+ "settings": {
+  "sigma": 2.2991971050955766,
+  "window_km_s": 2.0,
+  "bin_hz": 100000.0,
+  "nucleus_K": 163.00018351018892,
+  "prior": [
+   57.564627324851145,
+   0.0,
+   -2.3025850929940455,
+   600.0,
+   8.517193191416238
+  ],
+  "sigma_prior": [
+   1.0,
+   1.0,
+   1.0,
+   600.0,
+   1.0
+  ],
+  "steps": [
+   0.001,
+   0.001,
+   0.001,
+   0.3,
+   0.001
+  ],
+  "steps_provisional": false,
+  "tolerance": 1e-08,
+  "threads": 4,
+  "cores": [
+   24,
+   25,
+   26,
+   27
+  ]
+ },
+ "retrieve_kwargs": {
+  "max_steps": 60,
+  "verbose": true
+ },
+ "started_utc": "2026-12-21T03:58:00+00:00",
+ "load_average_before": 5.240234375,
+ "machine": {
+  "cpu": "AMD EPYC 7R13 Processor",
+  "physical_cores": 16,
+  "logical_cpus": 32,
+  "memory_gib": 248.4,
+  "os": "Linux-6.8.0-1066-aws-x86_64-with-glibc2.35",
+  "python": "3.11.18",
+  "numpy": "2.4.6",
+  "scipy": "1.17.1",
+  "blas": "scipy-openblas 0.3.31.188.0",
+  "threads": {
+   "OMP_NUM_THREADS": "4",
+   "OPENBLAS_NUM_THREADS": "4",
+   "MKL_NUM_THREADS": "4",
+   "NUMEXPR_NUM_THREADS": null,
+   "VECLIB_MAXIMUM_THREADS": null
+  },
+  "cpu_affinity": [
+   24,
+   25,
+   26,
+   27
+  ],
+  "load_average": [
+   8.33740234375,
+   8.9287109375,
+   7.87255859375
+  ]
+ },
+ "git_commit": "c7679328efd1b95589e9c820433a4bef9b6e5480",
+ "superseded_note": "Superseded 2026-12-21: measured while a second retrieval process (the provisional-step run that survived a kill at 03:49Z) shared the four pinned cores until 06:14Z; states, costs and counters remain valid, the wall times and the per-step timings do not. Replaced by the runs of 06:16Z on idle cores.",
+ "recorded_checkout_commit": "c7679328efd1b95589e9c820433a4bef9b6e5480",
+ "model_base_commit": "31b87144d5fb8c7aa68ab86db25cb24cbce19ca6",
+ "model_base_path": "examples/papers/Lee2015_67P/01_single_spectrum_retrieval.ipynb (sections 1-3, XinyueWang05:lane1-forward-retrieval, PR #19)",
+ "patched_notebook_commit": "4dddb7f06c066d5a593d382bfc89d4ca48b5ae58",
+ "patched_notebook_path": "examples/papers/Lee2015_67P/01_single_spectrum_retrieval.ipynb",
+ "patched_notebook_role": "archived source of the executed sections 1-3 (model_base_commit plus the two section-3 patches); not the execution HEAD",
+ "runner_path": "examples/papers/Lee2015_67P/run_retrievals.py",
+ "runner_commit": "4dddb7f06c066d5a593d382bfc89d4ca48b5ae58",
+ "harness_path": "examples/papers/Lee2015_67P/single_spectrum.py",
+ "harness_commit": "4dddb7f06c066d5a593d382bfc89d4ca48b5ae58",
+ "finished_utc": "2026-12-21T06:07:17+00:00",
+ "finished_utc_note": "started_utc + wall_time (wall_time is the measured loop time; the one extra forward for the plotted fit comes after it)",
+ "pinned_cores": [
+  24,
+  25,
+  26,
+  27
+ ],
+ "blas_threads": 4,
+ "isolation_check": {
+  "at_launch": null,
+  "at_finish": null,
+  "criterion": "not met: a second run_retrievals.py process (the provisional-step run, which a kill of the nohup wrapper had left alive) shared the pinned cores for the whole measurement"
+ },
+ "provenance_note": "SUPERSEDED cache, measured under contention on 2026-12-21 (03:52-06:14Z): a twin run_retrievals.py process of the earlier provisional-step configuration survived on the same pinned cores for the whole measurement. git_commit / recorded_checkout_commit are kept exactly as recorded at run time (git_commit 32bae9b9 for the Local EP pair flagged only the ComaSpec package, not the whole tree; the executed sections 1-3 are the ones archived at patched_notebook_commit = model_base_commit plus the two section-3 patches). The retrieved states, costs J, counters (LM steps, non-LTE solves, iterations) and sigma_hat are valid: lane 3 reproduced the Local EP spectra to 1.6e-13 K (job-62ded331-aa9c-4a0a-b863-a44ebda9e419, 04:15Z) and the archived spherical plain state at c7679328 to 1.3e-13 K (job-798214e6-e2a0-464c-8ea2-d8dadbec2694). The wall times, t_rt/t_se/t_formal and any speed-up derived from them are NOT valid and are replaced by the clean rerun in single_spectrum/ (git_commit c13edabe, one process on cores 9-12)."
+}
