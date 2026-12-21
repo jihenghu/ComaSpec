@@ -1,7 +1,7 @@
-# ComaSpec — Coma Atmospheric Radiative Transfer Simulator
+# ComaSpec — A Differentiable Non-LTE Spectral Model for Cometary Atmospheres and Planetary Plume
 
 A modular radiative transfer simulator for cometary atmospheres and planetary
-plume ejecta, with extensible solvers and high-performance computing.
+plume, with extensible solvers and high-performance computing.
 
 ComaSpec treats non-LTE molecular excitation and spectral-line radiative
 transfer. The first application is sub-millimeter water lines in cometary

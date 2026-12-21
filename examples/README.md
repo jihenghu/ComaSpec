@@ -99,6 +99,19 @@ Notebooks start with a number so that a directory lists them in reading order.
 All three model the ortho-H₂O as 3/4 of the water (`OPR = 3` in `lee2011.py`), with the total
 water as the collision partner.
 
+## `papers/Lee2015_67P/`
+
+- `data/` — the MIRO 556.936 GHz H₂O spectrum of 2014-08-07 10:00–10:10 UTC (15 co-added
+  L4 records, beam on the nucleus) with its submm and mm continuum and geometry, and
+  `prepare_data.py`, which builds it from the PDS volume; see `data/README.md`
+- `01_single_spectrum_retrieval.ipynb` — the Lee et al. (2015) five-parameter retrieval
+  (production rate, two temperature coefficients, terminal velocity and its scale length) from
+  that one spectrum, by optimal estimation with Levenberg–Marquardt, run four times: Local EP
+  and spherical Λ, each with plain iteration and with ALI. It compares the retrieved states and
+  their uncertainties, the fit, and the cost of each retrieval, and ends with the ALI speed-up
+  figure. It only reads the cache in `single_spectrum/`, written by `single_spectrum.py`
+  through `run_retrievals.py` (`RECOMPUTE = True` reruns it, about four hours)
+
 ## Running them
 
 Run a notebook from the directory it lives in. It puts the repository root on `sys.path`,
