@@ -114,8 +114,9 @@ water as the collision partner.
 
 ## Running them
 
-Run a notebook from the directory it lives in. It puts the repository root on `sys.path`,
-so ComaSpec need not be installed:
+The notebooks need matplotlib and JupyterLab (`pip install -e ".[examples]"`). Run a notebook
+from the directory it lives in. It puts the repository root on `sys.path`, so ComaSpec itself
+need not be installed:
 
 ```bash
 cd examples/tutorials && jupyter lab 31_rates_water.ipynb

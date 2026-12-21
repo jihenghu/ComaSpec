@@ -143,7 +143,10 @@ def git_commit():
 
 
 def machine_caption(machine, threads=None):
-    """One line for the foot of a figure: CPU, cores used, memory, BLAS, Python."""
+    """One line for the foot of a figure: CPU, cores used, memory, BLAS, Python.
+
+    Pass `threads` from the cached run (``summary["settings"]["threads"]``), not from the
+    environment of the reader; without it the BLAS threads recorded in `machine` are used."""
 
     import re
 
@@ -267,7 +270,7 @@ def run_configuration(rt_solver, acceleration, *, forward, retrieve, y, sigma, x
                       **(retrieve_kwargs or {}))
     t_total = time.perf_counter() - t_start
     ledger_final = dict(ledger)                      # the whole loop, incl. the Jacobian at x_hat
-    model = f(result["x_hat"])                        # the fit, one more forward (not counted anywhere)
+    model = f(result["x_hat"])                        # the fit: one more forward, outside counters and wall_time
 
     x_hat = np.asarray(result["x_hat"], dtype=float)
     cov = np.asarray(result["covariance"], dtype=float)
@@ -283,6 +286,9 @@ def run_configuration(rt_solver, acceleration, *, forward, retrieve, y, sigma, x
         settings=settings or {}, retrieve_kwargs=retrieve_kwargs or {},
         started_utc=started, load_average_before=load,
         machine=machine_info(), git_commit=git_commit(),
+        extra_forward_calls=1,
+        extra_forward_note=("model in the npz is one more forward call at x_hat after the loop; it is not in "
+                            "counters or wall_time, which cover the LM loop including the Jacobian at x_hat."),
     )
     np.savez(cache / f"{name}.npz", x_hat=x_hat, covariance=cov, cost=cost,
              wall=np.asarray(wall), model=np.asarray(model, dtype=float),
@@ -409,7 +415,9 @@ def plot_speedup(runs, *, caption=None, notes=None):
 
     fig, (ax_a, ax_b) = plt.subplots(1, 2, figsize=(11, 4.6), constrained_layout=True,
                                      gridspec_kw=dict(width_ratios=[1, 1.25]))
-    # (a) stacked bars
+    # (a) stacked bars on a log axis, so the Local EP bars stay readable next to the spherical ones
+    from matplotlib.patches import Patch
+
     order = [(rt, acc) for rt in RT_SOLVERS for acc in ACCELERATIONS]
     xs = np.arange(len(order))
     nonlte = np.array([runs[k]["summary"]["counters"]["t_rt"]
@@ -417,26 +425,32 @@ def plot_speedup(runs, *, caption=None, notes=None):
     formal = np.array([runs[k]["summary"]["counters"]["t_formal"] for k in order])
     other = np.array([runs[k]["summary"]["wall_time"] for k in order]) - nonlte - formal
     other = np.clip(other, 0, None)
-    ax_a.bar(xs, nonlte, color=[COLOR[k[0]] for k in order], label="non-LTE (RT + SE)")
-    ax_a.bar(xs, formal, bottom=nonlte, color=[COLOR[k[0]] for k in order], alpha=0.45,
-             label="formal solution")
-    ax_a.bar(xs, other, bottom=nonlte + formal, color="0.75", label="other (LM algebra)")
-    for i, k in enumerate(order):
-        ax_a.text(i, (nonlte + formal + other)[i], f"{(nonlte + formal + other)[i]:.0f} s",
-                  ha="center", va="bottom", fontsize=8)
     total = nonlte + formal + other
+    colors = [COLOR[k[0]] for k in order]
+    ax_a.bar(xs, nonlte, color=colors)
+    ax_a.bar(xs, formal, bottom=nonlte, color=colors, alpha=0.45)
+    ax_a.bar(xs, other, bottom=nonlte + formal, color="white", edgecolor="0.5", lw=0.6)
+    for i in range(len(order)):
+        ax_a.text(i, total[i] * 1.08, f"{total[i]:.0f} s", ha="center", va="bottom", fontsize=8)
+    ax_a.set_yscale("log")
+    top = float(total.max()) * 12.0
+    ax_a.set_ylim(float(total.min()) / 4.0, top)
     for j, rt in enumerate(RT_SOLVERS):
         t_plain = runs[rt, "none"]["summary"]["wall_time"]
         t_ali = runs[rt, "ali"]["summary"]["wall_time"]
-        ax_a.annotate(f"ALI speed-up {t_plain / t_ali:.1f}x", xy=(2 * j + 0.5, total.max() * 1.22),
-                      ha="center", va="bottom", fontsize=9, color=COLOR[rt])
+        ax_a.annotate(f"ALI speed-up {t_plain / t_ali:.2f}x", xy=(2 * j + 0.5, top / 1.6),
+                      ha="center", va="top", fontsize=9, color=COLOR[rt])
         if notes and notes.get(rt):
-            ax_a.annotate(notes[rt], xy=(2 * j + 0.5, total.max() * 1.20), ha="center", va="top",
+            ax_a.annotate(notes[rt], xy=(2 * j + 0.5, top / 3.0), ha="center", va="top",
                           fontsize=6.5, color="0.35")
     ax_a.set_xticks(xs, [f"{LABEL[rt]}\n{LABEL[acc]}" for rt, acc in order], fontsize=9)
     ax_a.set_ylabel("wall time per retrieval [s]")
-    ax_a.set_ylim(0, float(total.max()) * 1.38)
-    ax_a.legend(fontsize=8, frameon=False, loc="upper center", bbox_to_anchor=(0.5, -0.16), ncol=3)
+    # bar colour is the solver; the shade is the part of the wall time
+    handles = [Patch(facecolor="0.3", label="non-LTE (RT + SE)"),
+               Patch(facecolor="0.3", alpha=0.45, label="formal solution"),
+               Patch(facecolor="white", edgecolor="0.5", label="other (LM algebra)")]
+    ax_a.legend(handles=handles, fontsize=8, frameon=False, loc="upper center",
+                bbox_to_anchor=(0.5, -0.16), ncol=3)
     ax_a.set_title("(a) cost of one retrieval", loc="left", fontsize=10)
     # (b) cost function vs cumulative wall time
     for (rt, acc), run in runs.items():

@@ -30,7 +30,8 @@ DISORT solvers are planned. The design rules live in the
 ## Install (development)
 
 ```bash
-pip install -e ".[dev]"
+pip install -e ".[dev]"            # the package and pytest
+pip install -e ".[dev,examples]"   # plus matplotlib and JupyterLab for the notebooks in examples/
 ```
 
 ## Run the tests
