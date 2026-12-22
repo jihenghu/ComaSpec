@@ -1,0 +1,53 @@
+{
+ "target": "3I/ATLAS (C/2025 N1)",
+ "date": "2025-11-04",
+ "project": "ADS/JAO.ALMA#2025.A.00002.T, Atacama Compact Array, Band 6",
+ "heliocentric_distance_au": 1.37,
+ "geocentric_distance_au": 2.24,
+ "nucleus_offset_arcsec": {
+  "east": 5.27,
+  "north": -0.83
+ },
+ "nucleus_pixel_yx": [
+  47,
+  41
+ ],
+ "imaging": "tclean, natural weighting, 8-arcsec circular mask on the nucleus, threshold 2 x RMS, continuum subtracted in the uv plane, primary-beam corrected",
+ "channel_average": 2,
+ "window_function": "hanning",
+ "flux_unit": "Jy/beam",
+ "windows": {
+  "spw28": {
+   "file": "band6_nov4_spw28.txt",
+   "nchan": 1907,
+   "frequency_GHz": [
+    241.32902,
+    241.794401
+   ],
+   "channel_width_kHz": 244.166,
+   "beam_arcsec": [
+    5.917,
+    4.654
+   ],
+   "beam_pa_deg": 76.64,
+   "rms_Jy_per_beam": 0.02216,
+   "frame": "SOURCE"
+  },
+  "spw30": {
+   "file": "band6_nov4_spw30.txt",
+   "nchan": 1908,
+   "frequency_GHz": [
+    241.737233,
+    242.202857
+   ],
+   "channel_width_kHz": 244.1661,
+   "beam_arcsec": [
+    5.909,
+    4.652
+   ],
+   "beam_pa_deg": 76.82,
+   "rms_Jy_per_beam": 0.02365,
+   "frame": "SOURCE"
+  }
+ }
+}
