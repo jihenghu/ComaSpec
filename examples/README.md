@@ -112,6 +112,19 @@ water as the collision partner.
   figure. It only reads the cache in `single_spectrum/`, written by `single_spectrum.py`
   through `run_retrievals.py` (`RECOMPUTE = True` reruns it, about four hours)
 
+## `papers/Manzano2026_3I/`
+
+- `data/` — the ALMA ACA Band 6 spectrum at the nucleus of 3I/ATLAS on 4 November 2025
+  (spectral windows 28 and 30, Jy/beam) with its beam, channels and noise, and `prepare_data.py`,
+  which extracts it from the image cubes; see `data/README.md`
+- `01_band6_forward_model.ipynb` — one forward model of the HDO 241.56 GHz line and the CH₃OH
+  5_K–4_K lines with the best-fit parameters of Salazar Manzano et al. (2026), compared with the
+  observed spectrum. It explains the coma (2 km to 10⁶ km in 100 shells), the 68 lines of sight
+  that sample the beam and the channel response, and times one forward model with Local EP,
+  with and without ALI (one forward model takes about 30 s on four cores, the whole notebook,
+  seven forward models, about 3½ minutes; the methanol needs the 18 MB PSG file, which
+  `Psg` downloads on first use)
+
 ## Running them
 
 The notebooks need matplotlib and JupyterLab (`pip install -e ".[examples]"`). Run a notebook
