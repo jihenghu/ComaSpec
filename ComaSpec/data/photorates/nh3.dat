@@ -1,0 +1,17 @@
+! SPECIES
+NH3
+! SOURCE
+Huebner & Mukherjee (2015), Planet. Space Sci. 106, 11-45, doi:10.1016/j.pss.2014.11.022, Table 5 (tetratomic)
+! UNITS
+rate coefficient at 1 au, no dilution [s^-1]
+! NUMBER OF BRANCHES
+8
+! PRODUCTS        PROCESS                  QUIET_SUN  ACTIVE_SUN
+NH(X3Sigma-)+H+H  dissociation             1.99e-6    4.80e-6
+NH(a1Delta)+H2    dissociation             3.95e-6    5.47e-6
+NH2(X2B1)+H       dissociation             1.70e-4    1.87e-4
+NH3(+)+e          ionization               6.10e-7    1.42e-6
+H(+)+NH2+e        dissociative_ionization  3.33e-9    1.19e-8
+N(+)+H2+H+e       dissociative_ionization  3.25e-9    1.15e-8
+NH(+)+H2+e        dissociative_ionization  6.92e-9    2.10e-8
+NH2(+)+H+e        dissociative_ionization  1.77e-7    4.00e-7
