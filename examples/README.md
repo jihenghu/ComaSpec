@@ -121,7 +121,8 @@ water as the collision partner.
   5_K–4_K lines with the best-fit parameters of Salazar Manzano et al. (2026), compared with the
   observed spectrum. It explains the coma (2 km to 10⁶ km in 100 shells), the 68 lines of sight
   that sample the beam and the channel response, and times one forward model with Local EP,
-  with and without ALI (about 30 s on four cores; the methanol needs the 18 MB PSG file, which
+  with and without ALI (one forward model takes about 30 s on four cores, the whole notebook,
+  seven forward models, about 3½ minutes; the methanol needs the 18 MB PSG file, which
   `Psg` downloads on first use)
 
 ## Running them

@@ -5,7 +5,8 @@ Reads the two primary-beam-corrected cubes of the Band 6 execution block
 natural weighting as in Salazar Manzano et al. (2026), and writes the spectrum
 of the pixel on the nucleus:
 
-    band6_nov4_spw28.txt   HDO 2_11-2_12 at 241.5616 GHz and CH3OH 5_0-4_0 E
+    band6_nov4_spw28.txt   HDO 2_11-2_12 at 241.5616 GHz and CH3OH 5_K-4_K up to 241.794 GHz
+                           (the lines at 241.700, 241.767 and 241.791 GHz)
     band6_nov4_spw30.txt   CH3OH 5_K-4_K, 241.74-241.92 GHz
     band6_nov4.json        geometry, beam, channel and noise of both windows
 
