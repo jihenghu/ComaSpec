@@ -20,7 +20,6 @@ from ComaSpec.Profiles.DensityProfile import DensityProfile
 from ComaSpec.Profiles.ElectronProfile import ElectronProfile
 from ComaSpec.Spectroscopy import WaterCollisionRates as wcr
 from ComaSpec.Spectroscopy.BuiltinPumping import ZAKHAROV2007_ORTHO_H2O
-from ComaSpec.Spectroscopy.CollisionData import CollisionData
 from ComaSpec.Spectroscopy.Lamda import Lamda
 
 R_NUCLEUS = 1.7e3          # m
@@ -82,38 +81,10 @@ LEE_FIG8 = {
     1.3: {"tangential": (141, 228), "tangential + HWHM": (73, 197), "tangential + FWHM": (10, 171)},
 }
 
-# Buffa et al. (2000) Table 1, H2O-H2O de-excitation cross-sections [A^2] of the nine lines
-# among the seven lowest ortho levels; NaN = not tabulated.
-T_BUFFA = np.array([100., 200., 300., 400., 500., 600., 700., 800.])
-SIGMA_BUFFA = {
-    "1_1_0-1_0_1": [292.4, 135.2, 91.6, 71.3, 59.5, 51.8, 46.4, 42.3],
-    "2_1_2-1_0_1": [324.8, 162.3, 114.3, 90.9, 76.3, 66.1, 58.5, 52.4],
-    "2_2_1-1_1_0": [216.2, 151.0, 125.4, 108.8, 96.4, 86.8, 79.0, 72.5],
-    "2_2_1-2_1_2": [232.7, 118.6, 83.2, 65.5, 54.3, 46.4, 40.5, 36.0],
-    "3_0_3-2_1_2": [262.7, 138.7, 98.9, 79.0, 66.5, 57.6, 50.9, 45.7],
-    "3_1_2-2_2_1": [68.4, 43.8, 30.2, 22.7, np.nan, np.nan, np.nan, np.nan],
-    "3_1_2-3_0_3": [220.4, 143.2, 102.0, 78.7, 64.1, 54.1, 47.0, 41.7],
-    "3_2_1-2_1_2": [65.7, 60.2, 59.0, 56.9, 54.1, 51.1, 48.2, 45.4],
-    "3_2_1-3_1_2": [232.3, 161.4, 117.2, 90.9, 74.1, 62.6, 54.2, 47.9],
-}
-
-
-def fit_power_law(T, sigma):
-    """``sigma = a T^b`` by linear least squares on ``(ln T, ln sigma)``: ``(a, b)``."""
-
-    ok = np.isfinite(sigma)
-    b, ln_a = np.polyfit(np.log(T[ok]), np.log(sigma[ok]), 1)
-    return np.exp(ln_a), b
-
-
-#: Lee's Eq. (2), ``sigma = a T^b`` [A^2], fitted to each line of `SIGMA_BUFFA`.
-SIGMA_FIT = {name: fit_power_law(T_BUFFA, np.array(s)) for name, s in SIGMA_BUFFA.items()}
-
-
 def seven_level_water():
     """The seven lowest ortho-H2O levels of LAMDA `oh2o@daniel` and their nine lines, with
-    Zakharov et al. (2007) solar pumping and the `SIGMA_FIT` H2O-H2O collisions, as in
-    `01_seven_level.ipynb`."""
+    Zakharov et al. (2007) solar pumping and the H2O-H2O collisions of
+    `WaterCollisionRates.seven_level_collisions`, as in `01_seven_level.ipynb`."""
 
     lamda = Lamda.parse("oh2o@daniel.dat").molecule()
     water = Molecule(name="oh2o-7level", levels=lamda.levels[:7],
@@ -121,15 +92,7 @@ def seven_level_water():
                      mass=lamda.mass, reduced_mass=lamda.reduced_mass,
                      parent="H2O", spin_isomer="ortho")
     water.attach_solar_pumping(ZAKHAROV2007_ORTHO_H2O)
-    T = wcr.POWER_LAW_TEMPERATURES
-    datasets = []
-    for line in water.transitions:
-        a, b = SIGMA_FIT[line.label]
-        datasets.append(CollisionData(
-            partner="H2O", level_upper=line.level_upper, level_lower=line.level_lower,
-            temperatures=T, k_ul=wcr.thermal_speed(T) * a * T**b * 1e-20,
-            source="Buffa et al. (2000) Table 1, sigma = a T^b fit"))
-    water.collision_datasets = datasets
+    water.collision_datasets = wcr.seven_level_collisions(water.transitions)
     return water
 
 

@@ -27,9 +27,13 @@ from ComaSpec.Spectroscopy.WaterCollisionRates import (
     BUFFA2000_TEMPERATURES,
     BUFFA2000_FIT_BETA,
     BUFFA2000_FIT_SIGMA_0,
+    BUFFA2000_SEVEN_LEVEL_SIGMA,
     LEE2011_BETA,
+    LEE2011_FITS,
+    POWER_LAW_TEMPERATURES,
     buffa2000_fit_cross_section,
     lee2011_cross_section,
+    seven_level_collisions,
     thermal_speed,
 )
 from ComaSpec.Utils.Constants import c, h, k_B, m_h2o
@@ -288,3 +292,54 @@ def test_water_collision_sources():
 
     with pytest.raises(ValueError):
         Water(collisions="nope")
+
+
+def test_buffa2000_seven_level_table():
+    # Buffa et al. (2000) Table 1, in A^2: the nine lines among the seven lowest ortho levels.
+    lamda = Lamda.parse("oh2o@daniel.dat").molecule()
+    labels = {line.label for line in lamda.transitions if line.level_upper < 7}
+    assert set(BUFFA2000_SEVEN_LEVEL_SIGMA) == labels and len(labels) == 9
+    assert np.allclose(BUFFA2000_SEVEN_LEVEL_SIGMA["1_1_0-1_0_1"], BUFFA2000_SIGMA_UL)
+    assert np.isclose(BUFFA2000_SEVEN_LEVEL_SIGMA["3_2_1-2_1_2"][0], 65.7e-20)
+    upto_400 = BUFFA2000_SEVEN_LEVEL_SIGMA["3_1_2-2_2_1"]
+    assert np.all(np.isfinite(upto_400[:4])) and np.all(np.isnan(upto_400[4:]))
+
+
+def test_lee2011_fits_are_log_log_least_squares():
+    # Lee et al. (2011) Eq. (2), sigma = a T^b, as a straight line in (ln T, ln sigma).
+    from scipy.stats import linregress
+
+    for label, sigma in BUFFA2000_SEVEN_LEVEL_SIGMA.items():
+        ok = np.isfinite(sigma)
+        fit = linregress(np.log(BUFFA2000_TEMPERATURES[ok]), np.log(sigma[ok]))
+        a, b = LEE2011_FITS[label]
+        assert np.isclose(b, fit.slope, rtol=1e-10)
+        assert np.isclose(a, np.exp(fit.intercept), rtol=1e-10)
+    # the exponents span Lee et al.'s |b| = 0.17-0.89, to within the fit
+    b = np.array([b for _, b in LEE2011_FITS.values()])
+    assert -0.93 < b.min() < -0.85 and -0.18 < b.max() < -0.16
+    assert np.isclose(LEE2011_FITS["1_1_0-1_0_1"][1], -0.922, atol=1e-3)
+
+
+def test_seven_level_collisions():
+    lamda = Lamda.parse("oh2o@daniel.dat").molecule()
+    lines = [line for line in lamda.transitions if line.level_upper < 7]
+    datasets = seven_level_collisions(lines)
+    assert len(datasets) == 9
+    T = np.array([5.0, 30.0, 150.0, 700.0])
+    for line, data in zip(lines, datasets):
+        assert data.partner == "H2O"
+        assert (data.level_upper, data.level_lower) == (line.level_upper, line.level_lower)
+        assert np.array_equal(data.temperatures, POWER_LAW_TEMPERATURES)
+        a, b = LEE2011_FITS[line.label]
+        assert np.allclose(data.deexcitation_rate(T), thermal_speed(T) * a * T**b, rtol=1e-3)
+        # Buffa et al. eq. (12), C [cm^3 s^-1] = 4.831e-13 sigma [A^2] sqrt(T), within the fit error
+        sigma = BUFFA2000_SEVEN_LEVEL_SIGMA[line.label]
+        ok = np.isfinite(sigma)
+        Tb = BUFFA2000_TEMPERATURES[ok]
+        table = 4.831e-13 * sigma[ok] * 1.0e20 * np.sqrt(Tb) * 1.0e-6
+        assert np.all(np.abs(data.deexcitation_rate(Tb) / table - 1.0) < 0.25)
+
+    beyond = next(line for line in lamda.transitions if line.level_upper >= 7)
+    with pytest.raises(ValueError):
+        seven_level_collisions([beyond])

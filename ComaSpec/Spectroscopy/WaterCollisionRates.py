@@ -1,4 +1,8 @@
-"""H2O-H2O de-excitation coefficients for the ortho-H2O 1_10 -> 1_01 line.
+"""H2O-H2O de-excitation coefficients for ortho-H2O.
+
+`water_water_collisions` covers the 1_10 -> 1_01 line of the two-level `Water`;
+`seven_level_collisions` covers the nine lines among the seven lowest ortho
+levels (see the end of this docstring).
 
 Data source:
 
@@ -26,6 +30,17 @@ with `mu` the H2O-H2O reduced mass. Three treatments of the same table:
     (2011, Icarus 215, 721), Eq. (2), ``sigma = a T^b`` with |b| = 0.17-0.89
     depending on the transition. They do not list the exponent per transition,
     so b = -0.17 for 1_10 -> 1_01 is an assumption. Used at all temperatures.
+    GitHub issue #4 found that fitting the table with their Eq. (2) gives the
+    exponents they used (b = -0.92 for this line, `LEE2011_FITS`); this
+    option keeps the -0.17 assumption for the two-level comparison in
+    `examples/papers/Lee2011_67P/02_two_level_beta_comparison.ipynb`.
+
+Seven levels: `BUFFA2000_SEVEN_LEVEL_SIGMA` holds Table 1 for the nine lines
+among the seven lowest ortho levels. `LEE2011_FITS` is Lee et al. (2011)
+Eq. (2), ``sigma = a T^b``, fitted to each line by linear least squares on
+``(ln T, ln sigma)`` (`fit_power_law`). This log-log fit gives b = -0.92 for
+1_10 -> 1_01, while ``"buffa2000_fit"`` fits the cross-sections themselves
+(b = -1.00). `seven_level_collisions` turns the fits into `CollisionData`.
 """
 
 from __future__ import annotations
@@ -46,6 +61,41 @@ BUFFA2000_SIGMA_UL = np.array([292.4, 135.2, 91.6, 71.3, 59.5, 51.8, 46.4, 42.3]
 BUFFA2000_FIT_T_REF = 100.0
 BUFFA2000_FIT_SIGMA_0 = 2.88902264e-18
 BUFFA2000_FIT_BETA = -1.00285515
+
+#: Buffa et al. (2000) Table 1, de-excitation cross-sections [m^2] of the nine
+#: lines among the seven lowest ortho-H2O levels, keyed by the LAMDA line label
+#: (upper-lower); NaN = not tabulated. Tabulated in A^2 (1 A^2 = 1e-20 m^2).
+BUFFA2000_SEVEN_LEVEL_SIGMA = {
+    label: np.array(sigma) * 1.0e-20
+    for label, sigma in {
+        "1_1_0-1_0_1": [292.4, 135.2, 91.6, 71.3, 59.5, 51.8, 46.4, 42.3],
+        "2_1_2-1_0_1": [324.8, 162.3, 114.3, 90.9, 76.3, 66.1, 58.5, 52.4],
+        "2_2_1-1_1_0": [216.2, 151.0, 125.4, 108.8, 96.4, 86.8, 79.0, 72.5],
+        "2_2_1-2_1_2": [232.7, 118.6, 83.2, 65.5, 54.3, 46.4, 40.5, 36.0],
+        "3_0_3-2_1_2": [262.7, 138.7, 98.9, 79.0, 66.5, 57.6, 50.9, 45.7],
+        "3_1_2-2_2_1": [68.4, 43.8, 30.2, 22.7, np.nan, np.nan, np.nan, np.nan],
+        "3_1_2-3_0_3": [220.4, 143.2, 102.0, 78.7, 64.1, 54.1, 47.0, 41.7],
+        "3_2_1-2_1_2": [65.7, 60.2, 59.0, 56.9, 54.1, 51.1, 48.2, 45.4],
+        "3_2_1-3_1_2": [232.3, 161.4, 117.2, 90.9, 74.1, 62.6, 54.2, 47.9],
+    }.items()
+}
+
+
+def fit_power_law(temperature, sigma):
+    """Lee et al. (2011) Eq. (2), ``sigma = a T^b``: ``(a, b)`` by linear least
+    squares on ``(ln T, ln sigma)``, skipping NaN. `a` has the unit of `sigma`
+    at T = 1 K."""
+
+    T = np.asarray(temperature, dtype=np.float64)
+    sigma = np.asarray(sigma, dtype=np.float64)
+    ok = np.isfinite(sigma)
+    b, ln_a = np.polyfit(np.log(T[ok]), np.log(sigma[ok]), 1)
+    return float(np.exp(ln_a)), float(b)
+
+
+#: `fit_power_law` of each line of `BUFFA2000_SEVEN_LEVEL_SIGMA`: label -> (a [m^2], b).
+LEE2011_FITS = {label: fit_power_law(BUFFA2000_TEMPERATURES, sigma)
+                for label, sigma in BUFFA2000_SEVEN_LEVEL_SIGMA.items()}
 
 #: Lee et al. (2011) exponent assumed for 1_10 -> 1_01 (with `BUFFA2000_FIT_SIGMA_0`).
 LEE2011_BETA = -0.17
@@ -113,19 +163,47 @@ def water_water_collisions(source=DEFAULT, *, level_upper, level_lower):
     )
 
 
+def seven_level_collisions(transitions):
+    """`CollisionData` (partner ``"H2O"``) for each line in `transitions`, from
+    `LEE2011_FITS`, tabulated on `POWER_LAW_TEMPERATURES` and so extrapolated
+    outside 100-800 K. Each line's `label` must be a key of `LEE2011_FITS`."""
+
+    T = POWER_LAW_TEMPERATURES
+    datasets = []
+    for line in transitions:
+        if line.label not in LEE2011_FITS:
+            raise ValueError(f"no Buffa et al. (2000) cross-section for line {line.label!r}; "
+                             f"expected one of {tuple(LEE2011_FITS)}")
+        a, b = LEE2011_FITS[line.label]
+        datasets.append(CollisionData(
+            partner="H2O",
+            level_upper=line.level_upper,
+            level_lower=line.level_lower,
+            temperatures=T,
+            k_ul=thermal_speed(T) * a * T**b,
+            source="Buffa et al. (2000) Table 1, sigma = a T^b fit (Lee et al. 2011 Eq. 2)",
+            metadata={"name": "lee2011_fit"},
+        ))
+    return datasets
+
+
 __all__ = [
     "BUFFA2000_FIT_BETA",
     "BUFFA2000_FIT_SIGMA_0",
     "BUFFA2000_FIT_T_REF",
+    "BUFFA2000_SEVEN_LEVEL_SIGMA",
     "BUFFA2000_SIGMA_UL",
     "BUFFA2000_TEMPERATURES",
     "DEFAULT",
     "H2O_H2O_REDUCED_MASS",
     "LEE2011_BETA",
+    "LEE2011_FITS",
     "POWER_LAW_TEMPERATURES",
     "SOURCES",
     "buffa2000_fit_cross_section",
+    "fit_power_law",
     "lee2011_cross_section",
+    "seven_level_collisions",
     "thermal_speed",
     "water_water_collisions",
 ]
