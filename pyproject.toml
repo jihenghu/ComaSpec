@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "comaspec"
-version = "0.3.0"
+version = "0.1.0"
 description = "ComaSpec (Coma Atmospheric Radiative Transfer Simulator) — a modular radiative transfer simulator for cometary atmospheres and planetary plume ejecta, with extensible solvers and high-performance computing."
 readme = "README.md"
 requires-python = ">=3.9"

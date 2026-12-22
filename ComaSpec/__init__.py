@@ -6,4 +6,4 @@ See ``ComaSpec-project-design-spec-v2.md`` for the
 binding design.
 """
 
-__version__ = "0.3.0"
+__version__ = "0.1.0"
