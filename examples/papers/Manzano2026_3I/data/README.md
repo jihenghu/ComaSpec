@@ -33,4 +33,5 @@ python prepare_data.py /path/to/casa_nov4      # reads nov4.b6.spw{28,30}.cube.n
   deconvolved image is in Jy per restoring beam and already holds the flux integrated over the beam.
 * **Noise.** 1.4826 × the median absolute deviation of each whole window (22 and 24 mJy/beam;
   the paper quotes 21 mJy/beam).
-* **Channels.** 244.17 kHz (Hanning-tapered, two native channels averaged), 1907 and 1908 channels.
+* **Channels.** 244.17 kHz, 1907 and 1908 channels. The response, a Hanning taper with two native
+  channels averaged, is assumed: neither the paper nor the cube headers record it.
