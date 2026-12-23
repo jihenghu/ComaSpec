@@ -94,11 +94,12 @@ class Photorates:
     def path(species):
         """File of a species (case ignored), or any existing path given as is."""
         path = Path(species)
-        if path.suffix == ".dat" and path.exists():
+        if path.suffix.lower() == ".dat" and path.exists():
             return path
         stem = path.name[:-4] if path.name.lower().endswith(".dat") else path.name
         bundled = DATA_DIR / f"{stem.lower()}.dat"
-        if bundled.exists():
+        # only a bare name falls back to the bundled files, never a path
+        if path.parent == Path(".") and bundled.exists():
             return bundled
         raise KeyError(
             f"no photorate file for {species!r}; bundled: {Photorates.available()}. "
@@ -123,8 +124,8 @@ class Photorates:
         if s["HEADER"] != ["PRODUCTS", "PROCESS", "QUIET_SUN", "ACTIVE_SUN"]:
             raise ValueError(f"{path}: the column header must read "
                              "'! PRODUCTS PROCESS QUIET_SUN ACTIVE_SUN'")
-        if "s^-1" not in " ".join(s["UNITS"]):
-            raise ValueError(f"{path}: UNITS must be the rate at 1 au in s^-1")
+        if "[s^-1]" not in " ".join(s["UNITS"]):
+            raise ValueError(f"{path}: UNITS must give the rate at 1 au in [s^-1]")
         name = s["SPECIES"][0]
         if path.parent == DATA_DIR and name.lower() != path.stem:
             raise ValueError(f"{path}: SPECIES {name!r} does not match the file name")

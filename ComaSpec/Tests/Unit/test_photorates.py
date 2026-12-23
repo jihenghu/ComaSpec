@@ -80,6 +80,7 @@ def _bad(tmp_path, old, new):
 
 @pytest.mark.parametrize("old, new, match", [
     ("1.20e-5", "1.20e5", "lost minus sign"),
+    ("1.37e-5", "1.37e5", "lost minus sign"),
     ("1.20e-5", "inf", "lost minus sign"),
     ("1.20e-5", "-1.20e-5", r"\[0, 1\)"),
     ("1.20e-5", "1.20x", "must be numbers"),
@@ -90,12 +91,39 @@ def _bad(tmp_path, old, new):
     ("! NUMBER OF BRANCHES\n4", "! NUMBER OF BRANCHES\n5", "NUMBER OF BRANCHES"),
     ("! UNITS\nrate coefficient at 1 au, no dilution [s^-1]\n", "", "missing"),
     ("[s^-1]", "[d^-1]", "s\\^-1"),
+    ("[s^-1]", "[days^-1]", "s\\^-1"),
+    ("! SOURCE", "! SPECIES\nOH\n! SOURCE", "appears twice"),
+    ("! NUMBER OF BRANCHES\n4\n", "! NUMBER OF BRANCHES\n", "missing or empty"),
+    ("! PRODUCTS  PROCESS", "! BRANCHES  PROCESS", "PRODUCTS"),
     ("QUIET_SUN  ACTIVE_SUN", "ACTIVE_SUN  QUIET_SUN", "column header"),
     ("! SOURCE", "!", "empty"),
 ])
 def test_malformed_files_are_rejected(tmp_path, old, new, match):
     with pytest.raises(ValueError, match=match):
         Photorates.read(_bad(tmp_path, old, new))
+
+
+def test_species_must_match_a_bundled_file_name(tmp_path, monkeypatch):
+    import sys
+
+    module = sys.modules["ComaSpec.Spectroscopy.Photorates"]   # the module, not the class
+
+    path = tmp_path / "so2.dat"
+    path.write_text(Photorates.path("oh").read_text())   # still says OH
+    monkeypatch.setattr(module, "DATA_DIR", tmp_path)
+    with pytest.raises(ValueError, match="does not match the file name"):
+        Photorates.read(path)
+
+
+def test_paths_never_fall_back_to_bundled_files(tmp_path):
+    for missing in (tmp_path / "h2o.dat", "no/such/dir/h2o.dat", "15N/nh3"):
+        with pytest.raises(KeyError):
+            Photorates.read(missing)
+    own = tmp_path / "H2O.DAT"
+    own.write_text(Photorates.path("h2o").read_text().replace("1.03e-5", "2.00e-5"))
+    assert Photorates.read(own).rate() != Photorates.rate("h2o")
+    for name in ("h2o.dat", "H2O.DAT", "H2O"):
+        assert Photorates.read(name) == Photorates.read("h2o")
 
 def test_density_profile_from_photorates():
     profile = DensityProfile.from_photorates("CH3OH", activity="active")
