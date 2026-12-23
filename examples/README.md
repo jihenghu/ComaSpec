@@ -1,7 +1,6 @@
 # ComaSpec examples
 
-Runnable, end-to-end examples of the ComaSpec pipeline. These are populated as the
-implementation lands.
+Runnable, end-to-end examples of the ComaSpec pipeline.
 
 | directory | content |
 |---|---|
@@ -55,6 +54,9 @@ Notebooks start with a number so that a directory lists them in reading order.
 `Lee11_au25_tmp.csv` and `Lee11_au25_vel.csv` are read by `23_line_optics_nonLTE.ipynb`.
 
 ## `validation/`
+
+[`validation/README.md`](validation/README.md) summarizes what these notebooks show: where the
+local escape probability holds, when to use the spherical Λ solver, and what ALI gains.
 
 - `01_LocalEP_vs_spherical_lambda.ipynb` — the population-coupling RT solvers: the physics of
   local (Sobolev) escape probability and the spherical Λ-operator solver, `jBar` and `Λ_ij` on the same
