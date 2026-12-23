@@ -3,7 +3,12 @@
 What the notebooks in this folder, and the paper examples, show about the
 radiative-transfer solvers: where the local escape probability is good enough,
 when to use the spherical Λ solver, and what accelerated Λ-iteration (ALI) gains.
-The numbers are quoted from the notebooks; each section says which.
+The numbers are quoted from the notebooks; each section says which:
+[`01`](01_LocalEP_vs_spherical_lambda.ipynb),
+[`02`](02_LocalEP_SphericalLambda_SphericalDisort.ipynb),
+[`03`](03_ali_convergence.ipynb), and the paper examples
+[`../papers/Lee2015_67P/`](../papers/Lee2015_67P/) and
+[`../papers/Manzano2026_3I/`](../papers/Manzano2026_3I/).
 
 ## The solvers
 
@@ -16,7 +21,8 @@ The numbers are quoted from the notebooks; each section says which.
 | role | the default for iterating | the reference | a check of the reference's integrator |
 
 All three return the same `MeanRadiationField`, so switching is one argument:
-`NonLTESolver(rt_solver=...)`.
+`NonLTESolver(rt_solver=...)`. `SphericalDisortSolver` needs
+`pip install -e ".[disort]"`.
 
 ## Where the local escape probability holds
 
@@ -41,10 +47,13 @@ What this does to the numbers:
 |---|---|---|
 | `jBar` | ≲ 1 % where the line leaves LTE; tens of % in intensity, but ≈ 0.2 K in `T_J`, in the coasting outer coma (557 GHz is in the Wien tail) | `01` §4, `02` §1 |
 | converged `T_ex` | within 1 %, a few hundredths of a kelvin | `01` §5, `02` §5 |
-| Lee et al. (2011) seven-level water, 3.5–1.3 AU | `T_ex(557)` within 0.04 K everywhere | `03` §5 |
+| Lee et al. (2011) seven-level water at 3.5 / 2.5 / 1.3 AU | largest `T_ex(557)` gap 9.79 / 0.06 / 0.04 K; largest relative population gap 26 / 32 / 25 % | `03` §5 |
 | Lee et al. (2015) MIRO retrieval | production rate 4.66 vs 4.32 × 10²⁵ s⁻¹ (about 1σ); terminal velocity the same within 0.3 m/s | `../papers/Lee2015_67P/` |
 
-So for water in these comae Local EP is a good default. Use the spherical Λ
+So Local EP is a good default for water in the denser comae (2.5 and 1.3 AU
+here), where the gap in `T_ex(557)` is a few hundredths of a kelvin; in the thin
+coma at 3.5 AU it reaches 9.8 K, and the populations differ by tens of percent at
+all three distances. Use the spherical Λ
 solver as the reference: to check a result, to refine a converged Local EP
 solution (start it from those populations), or where the excitation depends on
 the regions above — slow or turbulent flows (small `v / sigma_v`), weak
@@ -53,7 +62,7 @@ trapping in the coasting outer coma.
 
 The nucleus is handled consistently by both: Local EP adds the exact boundary
 term over the nucleus cone, and agrees with the spherical solvers to rounding on
-what the nucleus adds (`02` §4).
+what the nucleus adds (`01` §6: 10⁻¹⁴ to 5 × 10⁻¹¹ of the nucleus term).
 
 ## How far the spherical Λ solver is checked
 
@@ -69,7 +78,7 @@ what the nucleus adds (`02` §4).
 ## What ALI gains
 
 ALI treats the cell's coupling to its own source function implicitly and leaves
-the fixed point unchanged (`03` §4: plain and ALI agree to ≤ 5 × 10⁻¹⁰ K in
+the fixed point unchanged (`03` §4: plain and ALI agree to ≤ 5.4 × 10⁻¹⁰ K in
 `T_ex(557)`). Its gain grows with the optical depth of the lines that set the
 excitation:
 
@@ -80,18 +89,21 @@ excitation:
 | Lee et al. (2015) MIRO retrieval, whole retrieval | 2.21× | 1.31× | `../papers/Lee2015_67P/` |
 | Salazar Manzano et al. (2026) 3I/ATLAS ALMA Band 6, one forward model | 1.05× | — | `../papers/Manzano2026_3I/` |
 
+Each speed-up is a ratio of two runs on the same machine: Lee et al. (2015) was
+timed on an AMD EPYC 7R13, the others on an AMD Ryzen Threadripper PRO 5975WX.
+
 The cost of ALI per iteration is small next to the transfer call. Where the
 observed and the exciting lines are thin, as for 3I/ATLAS, there is little to
 gain. Plain iteration also understates its own error: when its residual first
-meets 10⁻⁶, the true error is up to 6× larger at 1.3 AU, against at most 0.6×
-under ALI (`03` §2). `NonLTESolver` uses ALI by default whenever the solver
+meets 10⁻⁶, the true error is 6.35× larger at 1.3 AU (6.21× for spherical Λ),
+against at most 0.57× under ALI (`03` §1). `NonLTESolver` uses ALI by default whenever the solver
 provides `lambda_star` (`acceleration="auto"`).
 
 ## Open
 
-* **Issue #5.** At 1.3 AU the `T_ex(557)` peak beyond the contact surface is
+* **[Issue #5](https://github.com/jihenghu/ComaSpec/issues/5).** At 1.3 AU the `T_ex(557)` peak beyond the contact surface is
   21.7 K, against about 28 K read from Lee et al. (2011) Fig. 6. It is the same
   under both solvers, so the transfer solver is not the cause (`03` §6). The
   electron collision rates and profiles are the remaining candidates.
 * **Monte Carlo and plane-parallel DISORT solvers** are planned, for grains and
-  scattering, and as further checks (see the main README).
+  scattering, and as further checks (see the [main README](../../README.md)).

@@ -34,7 +34,11 @@ DISORT solvers are planned. The design rules live in the
 
 ## Install (development)
 
+Requires pip ≥ 21.3 for the editable install.
+
 ```bash
+git clone https://github.com/jihenghu/ComaSpec.git
+cd ComaSpec
 pip install -e ".[dev]"            # the package and pytest
 pip install -e ".[dev,examples]"   # plus matplotlib and JupyterLab for the notebooks in examples/
 ```
@@ -83,6 +87,13 @@ print(result)
 print(f"peak {spectrum.flux_density.max():.3f} Jy/beam at {spectrum.velocity[spectrum.flux_density.argmax()]:.0f} m/s")
 ```
 
+It prints
+
+```
+NonLTESolution(converged, n_iter=14, residual=8.529e-07, tolerance=1.000e-06)
+peak 45.269 Jy/beam at 27 m/s
+```
+
 From here, the tutorials go one step of the pipeline at a time, starting with
 [`examples/tutorials/40_first_spectrum.ipynb`](examples/tutorials/40_first_spectrum.ipynb)
 for spectra; [`examples/README.md`](examples/README.md) lists all the notebooks.
@@ -101,8 +112,9 @@ Which radiative-transfer solver to use, and how far each has been checked, is in
   (``2 sqrt(2 ln 2) sigma_v ≈ 2.355 sigma_v``). Turbulence is given the same way,
   as `sigma_v_turb`.
 * **Velocity axis.** Spectra use the radio convention ``v = c (1 - nu / nu_ref)``
-  in the comet rest frame. A positive `velocity_offset` of an instrument moves the
-  line away from the observer, to positive velocity.
+  in the comet rest frame. A positive `velocity_offset` of the formal solver, e.g.
+  `SphericalFormalSolver(velocity_offset=300.0)` in m/s, moves the line away from
+  the observer, to positive velocity.
 * **Photodestruction rates** are given at 1 au and scale as r_h⁻²
   (`DensityProfile`, `Spectroscopy.Photorates`).
 
@@ -122,7 +134,7 @@ ComaSpec/         the package
   Core/           Coma, ComaFactory, Molecule, Observer
   Profiles/       density / temperature / velocity / electron profiles
   Geometry/       placeholder; the spherical ray tracer is in RTSolvers/ShellRays.py
-  Spectroscopy/   MolecularLine, BuiltinLines, LAMDA/HITRAN/CDMS readers,
+  Spectroscopy/   MolecularLine, BuiltinLines, LAMDA and PSG readers (HITRAN and CDMS planned),
                   line profiles, line optics, photodestruction rates
   Rates/          excitation mechanisms + rate-matrix assembly
   Populations/    StatisticalEquilibriumSolver, NonLTESolver

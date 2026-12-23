@@ -11,8 +11,9 @@
 * A pull request says what changed, what was run to check it, and what was not
   checked. Reviewers name the commit they reviewed.
 * The maintainer merges, by squash. CI (`.github/workflows/tests.yml`) must pass.
-* Small changes that touch no code or results (typos, wording, a version number)
-  may go straight to `main`; everything else goes through a pull request.
+* The maintainer may push small changes that touch no code or results (typos,
+  wording, a version number) straight to `main`; everything else, and everyone
+  else, goes through a pull request.
 * Commit messages, pull requests, reviews, code, notebooks and documents carry no
   signatures or "generated with" lines of AI tools. `Co-authored-by` lines for the
   people who wrote a change are welcome.
@@ -27,13 +28,17 @@ pytest ComaSpec/Tests/Unit/test_photorates.py
 ```
 
 * CI runs Python 3.11. The package supports Python ≥ 3.9.
-* Tests live in `ComaSpec/Tests/` (`Unit/`, `Integration/`, `Benchmarks/`); the
-  pytest markers `unit`, `integration` and `benchmark` are defined in
-  `pyproject.toml`.
+* Tests live in `ComaSpec/Tests/` (`Unit/`, `Integration/`, `Benchmarks/`, the
+  last still empty). Select tests by directory: the pytest markers `unit`,
+  `integration` and `benchmark` are defined in `pyproject.toml`, but most files do
+  not carry them yet.
 * Some tests skip unless an optional dependency or file is present, and say so
-  (`pytest -rs`): the DISORT cross-check needs `pip install -e ".[disort]"`; the
-  methanol tests need the PSG file, which is downloaded on first use; one ALMA
-  test needs the image cube.
+  (`pytest -rs`): the DISORT cross-check needs `pip install -e ".[disort]"` (with the
+  default PyPI `torch`, not the CPU-only build); the methanol tests need the PSG
+  file (18 MB), which the tests do not download: fetch it once with
+  `python -c "from ComaSpec.Spectroscopy import Psg; Psg.path('ch3oh.txt')"`; one
+  ALMA test needs the 4 Nov 2025 Band 6 image cube, which is not distributed, so it
+  normally skips.
 * A new feature comes with tests, and a bug fix with a test that fails without it.
 
 ## Notebooks (`examples/`)
@@ -47,19 +52,20 @@ pytest ComaSpec/Tests/Unit/test_photorates.py
 * Text and numbers in the markdown must match the printed outputs. A number quoted
   in a summary is printed by a cell above it.
 * Long computations are cached next to the notebook and read back, with a
-  `RECOMPUTE` switch to redo them, so the notebook itself runs in seconds.
+  `RECOMPUTE` switch to redo them, so the notebook itself runs in seconds to a few
+  minutes.
 * Timings that are reported are measured on one fixed machine, with the process
   pinned to idle cores and a fixed number of BLAS threads, and the notebook records
-  the CPU, Python, NumPy and BLAS versions next to them. Do not mix timings from
-  different machines in one table.
+  the CPU, Python, NumPy and BLAS versions next to them. Do not mix absolute timings
+  from different machines in one table; for speed-ups, name the machine.
 * Data for a paper example goes in a `data/` folder beside it, with a `README.md`
   giving the source and a script that builds it from the raw data. Raw data and
   papers (`*.pdf`) are not committed.
 
 ## Bundled data (`ComaSpec/data/`)
 
-Each folder has a `README.md` giving the source, the date it was obtained, the
-format, and how the files were checked. Files are kept as the source gives them,
+Each folder has a `README.md` giving the source, the format and, where they
+apply, the download date and how typed-in values were checked. Files are kept as the source gives them,
 or, when typed from a paper, in a plain-text format described in that README
 (see `photorates/README.md` for how to add a molecule).
 
