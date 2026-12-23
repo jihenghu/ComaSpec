@@ -37,7 +37,7 @@ Notes:
 
 * **OH.** HM2015 give two OH entries, computed from theoretical and from
   experimental cross sections; `oh.dat` holds the experimental one. The
-  theoretical totals are 7.50e-6 (quiet) and 1.17e-5 (active). Neither includes
+  theoretical totals are 7.49e-6 (quiet) and 9.50e-6 (active). Neither includes
   the dependence of OH photodissociation on the heliocentric velocity.
 * **CO.** Only the ground state X¹Σ⁺; the table also lists the excited a³Π state.
 * **Isotopologues** are not in HM2015. The reader does not map them: for HDO,
@@ -83,9 +83,11 @@ H2+O(1D)    dissociation             5.97e-7    1.48e-6
 ## How the files were made and checked
 
 Each row was typed from the HM2015 PDF (tables 3, 4, 5 and 7) and checked
-against the PDF text extracted in two layouts. In the extracted text the minus
-sign of an exponent is lost: `1:03ð 5Þ` means 1.03 × 10⁻⁵. The totals in the
-table above are the sums tested in `ComaSpec/Tests/Unit/test_photorates.py`.
+against the PDF text extracted in two layouts, and checked again row by row
+against images of the tables in the review of PR #29. In the extracted text the
+minus sign of an exponent is lost: `1:03ð 5Þ` means 1.03 × 10⁻⁵; the reader
+rejects any rate of 1 s⁻¹ or more for that reason. The totals of all nine files,
+summed from the paper's rows, are tested in `ComaSpec/Tests/Unit/test_photorates.py`.
 
 ## Adding a molecule
 
@@ -95,10 +97,12 @@ The files cover common coma gases only. If you need another molecule:
    database, <https://phidrates.space.swri.edu>, which the paper describes).
 2. Copy an existing file to `<molecule>.dat`, lower case (e.g. `so2.dat`), and
    enter every branch with its quiet- and active-Sun rate in the format above.
-   Set `NUMBER OF BRANCHES` and give the table in `SOURCE`.
-3. Check each value against the paper, then run
-   `pytest ComaSpec/Tests/Unit/test_photorates.py`: it parses every file in this
-   folder, so a malformed file fails.
+   Set `NUMBER OF BRANCHES`, write the molecule in `SPECIES` as in the file
+   name (case aside), and give the paper and table (or PHIDRATES) in `SOURCE`.
+3. Check each value against the source, add the molecule's quiet and active
+   totals, summed from the source's rows, to `TOTALS` in
+   `ComaSpec/Tests/Unit/test_photorates.py`, then run that file: it parses every
+   file in this folder, so a malformed file or a wrong total fails.
 4. Add a row to the table above.
 
 When using these data, cite Huebner & Mukherjee (2015).

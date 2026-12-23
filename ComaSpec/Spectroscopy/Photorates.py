@@ -40,13 +40,17 @@ class PhotorateTable:
     branches: tuple
 
     def rate(self, activity="quiet", processes="all"):
-        """Total rate at 1 au [s^-1], summed over the selected branches."""
+        """Total rate at 1 au [s^-1], summed over the selected branches.
+
+        A valid process for which the molecule has no branch adds 0.
+        """
         if activity not in ACTIVITIES:
             raise ValueError(f"activity must be one of {ACTIVITIES}, got {activity!r}")
-        if processes == "all":
-            processes = PROCESSES
-        elif isinstance(processes, str):
-            processes = (processes,)
+        if isinstance(processes, str):
+            processes = PROCESSES if processes == "all" else (processes,)
+        processes = tuple(processes)
+        if not processes:
+            raise ValueError("processes is empty; use 'all' or name at least one process")
         unknown = set(processes) - set(PROCESSES)
         if unknown:
             raise ValueError(f"unknown process {sorted(unknown)}; choose from {PROCESSES}")
@@ -60,8 +64,15 @@ def _sections(path):
         if not line:
             continue
         if line.startswith("!"):
-            key = line[1:].split()[0].upper()
+            words = line[1:].split()
+            if not words:
+                raise ValueError(f"{path}: empty '!' section header")
+            key = words[0].upper()
+            if key in sections:
+                raise ValueError(f"{path}: section '! {key}' appears twice")
             sections[key] = []
+            if key == "PRODUCTS":
+                sections["HEADER"] = [w.upper() for w in words]
         elif key is None:
             raise ValueError(f"{path}: data before the first '!' section header")
         else:
@@ -85,7 +96,8 @@ class Photorates:
         path = Path(species)
         if path.suffix == ".dat" and path.exists():
             return path
-        bundled = DATA_DIR / f"{str(species).lower()}.dat"
+        stem = path.name[:-4] if path.name.lower().endswith(".dat") else path.name
+        bundled = DATA_DIR / f"{stem.lower()}.dat"
         if bundled.exists():
             return bundled
         raise KeyError(
@@ -96,13 +108,31 @@ class Photorates:
 
     @staticmethod
     def read(species):
-        """Parse one file into a `PhotorateTable`."""
+        """Parse one file into a `PhotorateTable`.
+
+        ``species`` is a bundled name (``"H2O"``, ``"h2o.dat"``) or a path to a
+        ``.dat`` file.
+        """
         path = Photorates.path(species)
         s = _sections(path)
-        for key in ("SPECIES", "SOURCE", "UNITS", "NUMBER", "PRODUCTS"):
-            if key not in s:
-                raise ValueError(f"{path}: missing '! {key}...' section")
-        n = int(s["NUMBER"][0])
+        for key in ("SPECIES", "SOURCE", "UNITS", "NUMBER"):
+            if not s.get(key):
+                raise ValueError(f"{path}: missing or empty '! {key}...' section")
+        if "PRODUCTS" not in s:
+            raise ValueError(f"{path}: missing '! PRODUCTS ...' section")
+        if s["HEADER"] != ["PRODUCTS", "PROCESS", "QUIET_SUN", "ACTIVE_SUN"]:
+            raise ValueError(f"{path}: the column header must read "
+                             "'! PRODUCTS PROCESS QUIET_SUN ACTIVE_SUN'")
+        if "s^-1" not in " ".join(s["UNITS"]):
+            raise ValueError(f"{path}: UNITS must be the rate at 1 au in s^-1")
+        name = s["SPECIES"][0]
+        if path.parent == DATA_DIR and name.lower() != path.stem:
+            raise ValueError(f"{path}: SPECIES {name!r} does not match the file name")
+        try:
+            n = int(s["NUMBER"][0])
+        except ValueError:
+            raise ValueError(f"{path}: NUMBER OF BRANCHES must be an integer, "
+                             f"got {s['NUMBER'][0]!r}") from None
         rows = s["PRODUCTS"]
         if len(rows) != n:
             raise ValueError(f"{path}: NUMBER OF BRANCHES is {n} but {len(rows)} rows follow")
@@ -114,11 +144,19 @@ class Photorates:
             products, process, quiet, active = parts
             if process not in PROCESSES:
                 raise ValueError(f"{path}: unknown process {process!r} in {row!r}")
-            q, a = float(quiet), float(active)
-            if not (q >= 0.0 and a >= 0.0):
-                raise ValueError(f"{path}: rates must be non-negative in {row!r}")
+            try:
+                q, a = float(quiet), float(active)
+            except ValueError:
+                raise ValueError(f"{path}: rates must be numbers in {row!r}") from None
+            # every photorate at 1 au is far below 1 s^-1; a value >= 1 is almost
+            # always an exponent that lost its minus sign (1.03e5 for 1.03e-5)
+            if not (0.0 <= q < 1.0 and 0.0 <= a < 1.0):
+                raise ValueError(f"{path}: rates must lie in [0, 1) s^-1 in {row!r} "
+                                 "(a lost minus sign in the exponent?)")
+            if any(b.products == products for b in branches):
+                raise ValueError(f"{path}: branch {products!r} appears twice")
             branches.append(PhotoBranch(products, process, q, a))
-        return PhotorateTable(s["SPECIES"][0], " ".join(s["SOURCE"]), tuple(branches))
+        return PhotorateTable(name, " ".join(s["SOURCE"]), tuple(branches))
 
     @staticmethod
     def rate(species, activity="quiet", processes="all"):
