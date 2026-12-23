@@ -1,0 +1,15 @@
+! SPECIES
+H2CO
+! SOURCE
+Huebner & Mukherjee (2015), Planet. Space Sci. 106, 11-45, doi:10.1016/j.pss.2014.11.022, Table 5 (tetratomic)
+! UNITS
+rate coefficient at 1 au, no dilution [s^-1]
+! NUMBER OF BRANCHES
+6
+! PRODUCTS  PROCESS                  QUIET_SUN  ACTIVE_SUN
+CO+H+H      dissociation             3.20e-5    4.44e-5
+CO+H2       dissociation             1.16e-4    1.16e-4
+HCO+H       dissociation             6.64e-5    6.68e-5
+H2CO(+)+e   ionization               4.03e-7    8.77e-7
+CO(+)+H2+e  dissociative_ionization  1.21e-7    3.69e-7
+HCO(+)+H+e  dissociative_ionization  1.97e-7    4.55e-7

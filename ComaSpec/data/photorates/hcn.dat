@@ -1,0 +1,11 @@
+! SPECIES
+HCN
+! SOURCE
+Huebner & Mukherjee (2015), Planet. Space Sci. 106, 11-45, doi:10.1016/j.pss.2014.11.022, Table 4 (triatomic)
+! UNITS
+rate coefficient at 1 au, no dilution [s^-1]
+! NUMBER OF BRANCHES
+2
+! PRODUCTS  PROCESS                  QUIET_SUN  ACTIVE_SUN
+H+CN(A2Pi)  dissociation             1.26e-5    3.13e-5
+HCN(+)+e    ionization               4.51e-7    1.12e-6

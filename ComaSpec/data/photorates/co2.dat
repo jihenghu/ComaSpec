@@ -1,0 +1,16 @@
+! SPECIES
+CO2
+! SOURCE
+Huebner & Mukherjee (2015), Planet. Space Sci. 106, 11-45, doi:10.1016/j.pss.2014.11.022, Table 4 (triatomic)
+! UNITS
+rate coefficient at 1 au, no dilution [s^-1]
+! NUMBER OF BRANCHES
+7
+! PRODUCTS          PROCESS                  QUIET_SUN  ACTIVE_SUN
+CO(X1Sigma+)+O(3P)  dissociation             1.71e-8    1.99e-8
+CO(X1Sigma+)+O(1D)  dissociation             9.24e-7    1.86e-6
+CO(a3Pi)+O(3P)      dissociation             2.82e-7    6.35e-7
+CO2(+)+e            ionization               6.55e-7    1.76e-6
+C(+)+O2+e           dissociative_ionization  2.89e-8    1.07e-7
+O(+)+CO+e           dissociative_ionization  6.38e-8    2.11e-7
+CO(+)+O+e           dissociative_ionization  5.02e-8    1.66e-7

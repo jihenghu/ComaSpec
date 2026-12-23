@@ -1,0 +1,13 @@
+! SPECIES
+OH
+! SOURCE
+Huebner & Mukherjee (2015), Planet. Space Sci. 106, 11-45, doi:10.1016/j.pss.2014.11.022, Table 3 (diatomic), OH (exp)
+! UNITS
+rate coefficient at 1 au, no dilution [s^-1]
+! NUMBER OF BRANCHES
+4
+! PRODUCTS  PROCESS                  QUIET_SUN  ACTIVE_SUN
+O(3P)+H     dissociation             1.20e-5    1.37e-5
+O(1S)+H     dissociation             8.33e-7    2.11e-6
+O(1D)+H     dissociation             7.01e-6    1.76e-5
+OH(+)+e     ionization               2.43e-7    6.43e-7

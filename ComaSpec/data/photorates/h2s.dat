@@ -1,0 +1,13 @@
+! SPECIES
+H2S
+! SOURCE
+Huebner & Mukherjee (2015), Planet. Space Sci. 106, 11-45, doi:10.1016/j.pss.2014.11.022, Table 4 (triatomic)
+! UNITS
+rate coefficient at 1 au, no dilution [s^-1]
+! NUMBER OF BRANCHES
+4
+! PRODUCTS  PROCESS                  QUIET_SUN  ACTIVE_SUN
+HS+H        dissociation             3.20e-4    3.66e-4
+H2S(+)+e    ionization               5.64e-7    1.19e-6
+S(+)+H2+e   dissociative_ionization  1.47e-7    3.53e-7
+HS(+)+H+e   dissociative_ionization  7.26e-8    1.74e-7

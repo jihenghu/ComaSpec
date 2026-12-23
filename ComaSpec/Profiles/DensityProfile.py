@@ -22,6 +22,16 @@ class DensityProfile:
         self.beta = float(beta)
         self.photodissociation = bool(photodissociation)
 
+    @classmethod
+    def from_photorates(cls, species, activity="quiet", processes="all"):
+        """Haser profile with beta from the bundled Huebner & Mukherjee (2015) rates.
+
+        See `ComaSpec.Spectroscopy.Photorates.rate` for the arguments.
+        """
+        from ..Spectroscopy.Photorates import Photorates
+
+        return cls(beta=Photorates.rate(species, activity, processes))
+
     def evaluate(
         self,
         xcell,

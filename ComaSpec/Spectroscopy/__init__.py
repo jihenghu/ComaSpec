@@ -18,6 +18,7 @@ from .LineOptics import LineOptics, LineOpticsResult, SourceFunction
 from .LineProfile import LineProfile
 from .MolecularLine import MolecularLine
 from .MolecularData import Water
+from .Photorates import PhotoBranch, PhotorateTable, Photorates
 from .Psg import Psg, PsgData
 from .SolarPumpingMatrix import SolarPumpingMatrix
 
@@ -41,6 +42,9 @@ __all__ = [
     "MolecularLine",
     "NH3_572",
     "OH_1667",
+    "PhotoBranch",
+    "PhotorateTable",
+    "Photorates",
     "Psg",
     "PsgData",
     "SolarPumpingMatrix",
