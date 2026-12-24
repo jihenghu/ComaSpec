@@ -1,4 +1,9 @@
-"""Gaussian spectral-line profile."""
+"""Gaussian spectral-line profile.
+
+The width is the standard deviation `sigma_v` in velocity, not the 1/e
+half-width (``sqrt(2) sigma_v``) or the FWHM (``2.355 sigma_v``); see
+"Conventions" in the main README.
+"""
 
 from __future__ import annotations
 

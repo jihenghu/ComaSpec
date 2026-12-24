@@ -34,16 +34,98 @@ DISORT solvers are planned. The design rules live in the
 
 ## Install (development)
 
+Requires pip ≥ 21.3 for the editable install.
+
 ```bash
+git clone https://github.com/jihenghu/ComaSpec.git
+cd ComaSpec
 pip install -e ".[dev]"            # the package and pytest
 pip install -e ".[dev,examples]"   # plus matplotlib and JupyterLab for the notebooks in examples/
 ```
+
+## Quickstart
+
+The 557 GHz line of ortho-H₂O in a coma with Q = 10²⁷ s⁻¹ at 1 au: non-LTE level
+populations, then the spectrum seen in a 10″ beam from 1 au. It runs in a few
+seconds.
+
+```python
+import numpy as np
+
+from ComaSpec.Core import make_coma
+from ComaSpec.Instruments import ALMAInstrument, GaussianBeam, SpectralWindow
+from ComaSpec.Populations.NonLTESolver import NonLTESolver
+from ComaSpec.Populations.PopulationInitializer import LTEInitializer
+from ComaSpec.Rates import (ElectronCollision, MolecularCollision, RadiativeAbsorption,
+                            SolarPumping, SpontaneousEmission, StimulatedEmission)
+from ComaSpec.RTSolvers import LocalEscapeProbabilitySolver, SphericalFormalSolver
+from ComaSpec.Spectroscopy.MolecularData import Water
+from ComaSpec.Utils.Units import AU
+
+# the molecule: two-level ortho-H2O, the 557 GHz line
+water = Water()
+line = water.transitions[0]
+
+# the coma: 100 shells from 2 km to 1e6 km, Q = 1e27 s^-1 at 1 au, LTE to start
+coma = make_coma(ncell=100, r_nucleus=2.0e3, r_outer=1.0e9, heliocentric_distance=1.0,
+                 production_rate=1.0e27, nlevel=water.nlevel, molecule=water,
+                 initializer=LTEInitializer())
+
+# non-LTE populations: local escape probability with accelerated Lambda-iteration
+mechanisms = [SpontaneousEmission(), StimulatedEmission(), RadiativeAbsorption(),
+              MolecularCollision(), ElectronCollision(), SolarPumping()]
+result = NonLTESolver(rt_solver=LocalEscapeProbabilitySolver(), mechanisms=mechanisms,
+                      acceleration="ali", tolerance=1.0e-6).solve(coma, water)
+
+# the observation: 10" beam from 1 au, 101 channels of 50 kHz
+window = SpectralWindow(frequency=line.nu_ul + 50.0e3 * np.arange(-50, 51), nu_ref=line.nu_ul)
+telescope = ALMAInstrument(distance=1.0 * AU, beam=GaussianBeam.from_arcsec(10.0),
+                           spectral_windows=window, flux_recovery=1.0)
+spectrum = SphericalFormalSolver().solve(coma, water, telescope)
+
+print(result)
+print(f"peak {spectrum.flux_density.max():.3f} Jy/beam at {spectrum.velocity[spectrum.flux_density.argmax()]:.0f} m/s")
+```
+
+It prints
+
+```
+NonLTESolution(converged, n_iter=14, residual=8.529e-07, tolerance=1.000e-06)
+peak 45.269 Jy/beam at 27 m/s
+```
+
+From here, the tutorials go one step of the pipeline at a time, starting with
+[`examples/tutorials/40_first_spectrum.ipynb`](examples/tutorials/40_first_spectrum.ipynb)
+for spectra; [`examples/README.md`](examples/README.md) lists all the notebooks.
+Which radiative-transfer solver to use, and how far each has been checked, is in
+[`examples/validation/README.md`](examples/validation/README.md).
+
+## Conventions
+
+* **Units.** SI inside the package: m, s, Hz, kg, K, and m⁻³ for densities.
+  Exceptions are marked in the argument name or docstring: heliocentric distance in
+  au, production rate in molecules s⁻¹, flux density in Jy/beam, antenna
+  temperature in K. `ComaSpec.Utils.Units` has `AU`, `JANSKY` and the like.
+* **Doppler width.** `sigma_v` is the standard deviation of the Gaussian line
+  profile in velocity, ``sigma_v = sqrt(k_B T / m + sigma_v_turb**2)``, not the 1/e
+  half-width `b` (``b = sqrt(2) sigma_v``) and not the FWHM
+  (``2 sqrt(2 ln 2) sigma_v ≈ 2.355 sigma_v``). Turbulence is given the same way,
+  as `sigma_v_turb`.
+* **Velocity axis.** Spectra use the radio convention ``v = c (1 - nu / nu_ref)``
+  in the comet rest frame. A positive `velocity_offset` of the formal solver, e.g.
+  `SphericalFormalSolver(velocity_offset=300.0)` in m/s, moves the line away from
+  the observer, to positive velocity.
+* **Photodestruction rates** are given at 1 au and scale as r_h⁻²
+  (`DensityProfile`, `Spectroscopy.Photorates`).
 
 ## Run the tests
 
 ```bash
 pytest
 ```
+
+[`CONTRIBUTING.md`](CONTRIBUTING.md) describes the branch and pull-request
+workflow, the tests, and the rules for notebooks.
 
 ## Layout
 
@@ -52,7 +134,7 @@ ComaSpec/         the package
   Core/           Coma, ComaFactory, Molecule, Observer
   Profiles/       density / temperature / velocity / electron profiles
   Geometry/       placeholder; the spherical ray tracer is in RTSolvers/ShellRays.py
-  Spectroscopy/   MolecularLine, BuiltinLines, LAMDA/HITRAN/CDMS readers,
+  Spectroscopy/   MolecularLine, BuiltinLines, LAMDA and PSG readers (HITRAN and CDMS planned),
                   line profiles, line optics, photodestruction rates
   Rates/          excitation mechanisms + rate-matrix assembly
   Populations/    StatisticalEquilibriumSolver, NonLTESolver
