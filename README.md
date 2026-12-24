@@ -16,7 +16,7 @@ NumPy/CuPy/JAX.
 
 ## Status
 
-Early development, version 0.3.0. The v1 radiative-transfer core:
+Version 1.0.0. The v1 radiative-transfer core:
 
 ```
 Coma → Molecule/MolecularLine → LineProfile → Rates → RT (Local EP / SphericalLambdaSolver)
