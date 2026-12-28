@@ -43,8 +43,12 @@ LEE_SETUP = Path(__file__).resolve().parents[2] / "examples" / "papers" / "Lee20
 
 #: Convergence of the non-LTE iteration, far below the comparison tolerance.
 ITERATION_TOLERANCE = 1.0e-12
-#: Largest accepted difference: relative per entry, or relative to the peak for spectra.
+#: Largest accepted difference: relative per entry, or relative to the peak for spectra
+#: and, for `jBar`, relative to the peak of each line.
 RTOL = 1.0e-10
+#: Largest accepted relative difference of a single `jBar` entry. Far from the nucleus
+#: `jBar` falls to 1e-11 of its peak, where round-off depends on the NumPy version and the CPU.
+JBAR_ENTRY_RTOL = 1.0e-6
 #: Arrays that cross or approach zero, compared relative to their largest entry.
 RELATIVE_TO_PEAK = frozenset({"result_ta", "result_flux_density"})
 
@@ -86,11 +90,11 @@ def excitation_temperature(coma, line):
 def reflecting_nucleus(rt_solver):
     """Seven-level ortho-H2O of Lee et al. (2011) at 3.5 AU over a nucleus of emissivity 0.9.
 
-    The nucleus reflects a tenth of what reaches it, coma emission included
-    (`ShellRayTracer.surface_incidence`), which the published cases, with a black
-    nucleus, never use. The low production rate keeps the coma transparent
-    enough for the nucleus to matter. The spectrum is MIRO's 557 GHz line from
-    100 km, beam on the nucleus.
+    In the population solve the nucleus reflects a tenth of what reaches it, coma
+    emission included (`ShellRayTracer.surface_incidence`), which the published cases,
+    with a black nucleus, never use. The formal solver reflects only the background.
+    The low production rate keeps the coma transparent enough for the nucleus to
+    matter. The spectrum is MIRO's 557 GHz line from 100 km, beam on the nucleus.
     """
 
     setup = lee2011()
@@ -134,9 +138,10 @@ def overlapping_methanol():
     """A-CH3OH near 241.8 GHz in LTE: overlapping lines transferred jointly.
 
     Two of the three lines in the window are 1 kHz apart, far less than their
-    width. The coma is that of 3I/ATLAS with a production rate raised to 1e29 s^-1,
-    which makes the pair optically thick, so that adding the spectra of the
-    single lines would give a different answer. The populations are LTE.
+    width. The coma is loosely that of 3I/ATLAS (temperature, distances, beam). The
+    outflow speed is that of HDO, and the production rate is raised to 1e29 s^-1,
+    far above the observed one, to make the pair optically thick, so that adding the
+    spectra of the single lines would give a different answer. The populations are LTE.
     """
 
     molecule = Lamda.read_molecule("a-ch3oh.dat")
@@ -176,19 +181,35 @@ CASES = {
 
 
 def difference(name, value, golden):
-    """Largest difference of `value` from `golden`: per entry, or against the peak."""
+    """Largest difference of `value` from `golden`, to be compared with `RTOL`.
+
+    Relative to each entry, or to the peak for `RELATIVE_TO_PEAK`. `state_jBar`
+    `(ncell, nline)` is measured against the peak of each line, and each entry is
+    also held to `JBAR_ENTRY_RTOL`, scaled here so that its limit is `RTOL` too.
+    """
 
     value, golden = np.asarray(value), np.asarray(golden)
     if value.shape != golden.shape:
         raise AssertionError(f"{name}: shape {value.shape}, golden {golden.shape}")
+    if value.dtype != golden.dtype:
+        raise AssertionError(f"{name}: dtype {value.dtype}, golden {golden.dtype}")
     if not (np.all(np.isfinite(value)) and np.all(np.isfinite(golden))):
         raise AssertionError(f"{name}: non-finite values")
     change = np.abs(value - golden)
     if not change.any():
         return 0.0
     scale = np.abs(golden)
+    if name == "state_jBar":
+        per_line = relative_change(change, np.broadcast_to(scale.max(axis=0), scale.shape))
+        per_entry = relative_change(change, scale)
+        return max(per_line, per_entry * (RTOL / JBAR_ENTRY_RTOL))
     if name in RELATIVE_TO_PEAK:
         scale = np.full_like(scale, scale.max())
-    # an entry that is exactly zero in the golden result must stay exactly zero
+    return relative_change(change, scale)
+
+
+def relative_change(change, scale):
+    """Largest ``change / scale``; a change where `scale` is exactly zero counts as infinite."""
+
     relative = np.where(change > 0.0, np.inf, 0.0)
     return float(np.divide(change, scale, out=relative, where=scale > 0.0).max())

@@ -29,11 +29,15 @@ def git(*args):
 
 
 def provenance():
-    source = ["--", "ComaSpec", "examples/papers/Lee2011_67P/lee2011.py", ":!ComaSpec/Tests"]
-    if git("status", "--porcelain", *source):
-        raise SystemExit("the model code has uncommitted changes: commit them first")
+    source = ["--", "ComaSpec", "examples/papers/Lee2011_67P/lee2011.py", ":!ComaSpec/Tests",
+              ":!*.md"]
+    cases = ["--", "ComaSpec/Tests/golden_cases.py"]
+    if git("status", "--porcelain", *source) or git("status", "--porcelain", *cases):
+        raise SystemExit("the model code or golden_cases.py has uncommitted changes: "
+                         "commit them first")
     return {"version": ComaSpec.__version__,
             "model_commit": git("log", "-1", "--format=%H", *source),
+            "cases_commit": git("log", "-1", "--format=%H", *cases),
             "iteration_tolerance": ITERATION_TOLERANCE,
             "python": platform.python_version(), "numpy": np.__version__,
             "scipy": scipy.__version__, "platform": f"{platform.system()} {platform.machine()}"}

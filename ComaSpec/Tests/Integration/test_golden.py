@@ -1,4 +1,4 @@
-"""The golden results (`golden_cases.py`) are reproduced to 1e-10."""
+"""The golden results (`golden_cases.py`) are reproduced within `RTOL`, as `difference` measures it."""
 
 from __future__ import annotations
 
@@ -33,7 +33,28 @@ def test_difference_measures():
     assert difference("state_x", golden * (1.0 + 1.0e-8), golden) == pytest.approx(1.0e-8, rel=1e-6)
     assert difference("state_x", golden + [1.0e-30, 0.0, 0.0], golden) == np.inf
     assert difference("result_ta", golden + [2.0e-8, 0.0, 0.0], golden) == pytest.approx(1.0e-8)
+    with pytest.raises(AssertionError, match="dtype"):
+        difference("state_x", golden.astype(np.float32), golden)
     with pytest.raises(AssertionError, match="shape"):
         difference("state_x", golden[:2], golden)
     with pytest.raises(AssertionError, match="non-finite"):
         difference("state_x", golden * np.nan, golden)
+
+
+def test_jbar_is_measured_per_line_and_per_entry():
+    golden = np.array([[1.0, 1.0e-6], [1.0e-11, 1.0e-17]])     # (cell, line): peaks 1 and 1e-6
+
+    def changed(cell, line, factor):
+        value = golden.copy()
+        value[cell, line] *= 1.0 + factor
+        return difference("state_jBar", value, golden)
+
+    assert difference("state_jBar", golden, golden) == 0.0
+    # near the peak of either line: 1e-10 of that line's own peak
+    assert changed(0, 0, 1.0e-8) == pytest.approx(1.0e-8, rel=1.0e-6)
+    assert changed(0, 1, 1.0e-8) == pytest.approx(1.0e-8, rel=1.0e-6)
+    # far below the peak: round-off passes, a relative change above 1e-6 does not
+    assert changed(1, 0, 2.0e-8) < RTOL
+    assert changed(1, 1, 0.9e-6) < RTOL < changed(1, 1, 1.1e-6)
+    zero = np.array([[1.0], [0.0]])
+    assert difference("state_jBar", zero + [[0.0], [1.0e-30]], zero) == np.inf
