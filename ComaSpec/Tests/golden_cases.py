@@ -23,6 +23,7 @@ import numpy as np
 from ComaSpec.Core import BackgroundGas, Nucleus, make_coma
 from ComaSpec.Instruments import (ALMAInstrument, GaussianBeam, MIROInstrument, SpectralWindow,
                                   miro_window)
+from ComaSpec.Instruments.MIROInstrument import MIRO_BEAM_FWHM
 from ComaSpec.Populations.NonLTESolver import NonLTESolver
 from ComaSpec.Populations.PopulationInitializer import LTEInitializer
 from ComaSpec.Profiles.DensityProfile import DensityProfile
@@ -30,11 +31,12 @@ from ComaSpec.Profiles.ElectronProfile import ElectronProfile
 from ComaSpec.Profiles.TemperatureProfile import TemperatureProfile
 from ComaSpec.Profiles.VelocityProfile import VelocityProfile
 from ComaSpec.Rates import (ElectronCollision, MolecularCollision, RadiativeAbsorption, SolarPumping,
-                            SpontaneousEmission, StimulatedEmission)
+                            SpontaneousEmission, StimulatedEmission, ThermalizingCollision)
 from ComaSpec.RTSolvers import (LocalEscapeProbabilitySolver, SphericalFormalSolver,
                                 SphericalLambdaSolver)
 from ComaSpec.RTSolvers.RTSolver import line_state
-from ComaSpec.Spectroscopy import Lamda
+from ComaSpec.Spectroscopy import Lamda, Psg
+from ComaSpec.Spectroscopy.MolecularData import Water
 from ComaSpec.Utils.Constants import h, k_B
 from ComaSpec.Utils.Units import AU
 
@@ -44,12 +46,17 @@ LEE_SETUP = Path(__file__).resolve().parents[2] / "examples" / "papers" / "Lee20
 #: Convergence of the non-LTE iteration, far below the comparison tolerance.
 ITERATION_TOLERANCE = 1.0e-12
 #: Largest accepted difference: relative per entry, or relative to the peak for spectra
-#: and, for `jBar`, relative to the peak of each line.
+#: and, for `PER_LINE`, relative to the peak of each line.
 RTOL = 1.0e-10
-#: Largest accepted relative difference of a single `jBar` entry. Far from the nucleus
-#: `jBar` falls to 1e-11 of its peak, where round-off depends on the NumPy version and the CPU.
-JBAR_ENTRY_RTOL = 1.0e-6
-#: Arrays that cross or approach zero, compared relative to their largest entry.
+#: Arrays `(ncell, nline)` compared relative to the peak of each line, because round-off,
+#: which depends on the NumPy version and the CPU, is large in their smallest entries: `jBar`
+#: falls to 1e-11 of its peak far from the nucleus, and `Λ*` in Local EP depends on `dv/dr`,
+#: which is only round-off where the outflow has reached its terminal speed; it also goes
+#: through zero where a line becomes inverted.
+PER_LINE = frozenset({"state_jBar", "state_lambda_star"})
+#: Largest accepted relative difference of a single entry of the `PER_LINE` arrays.
+PER_LINE_ENTRY_RTOL = 1.0e-6
+#: Arrays that cross or approach zero, compared relative to the peak of each spectrum (last axis).
 RELATIVE_TO_PEAK = frozenset({"result_ta", "result_flux_density"})
 
 
@@ -84,7 +91,151 @@ def excitation_temperature(coma, line):
     return h * line.nu_ul / k_B / np.log(n_lower * line.g_upper / (n_upper * line.g_lower))
 
 
+def solve_populations(coma, molecule, rt_solver, collision):
+    """Iterate `coma` to convergence; the `state_*` arrays at the solution."""
+
+    solver = NonLTESolver(
+        rt_solver=rt_solver, tolerance=ITERATION_TOLERANCE, max_iter=60,
+        mechanisms=[SpontaneousEmission(), StimulatedEmission(), RadiativeAbsorption(),
+                    collision, ElectronCollision(), SolarPumping()])
+    solution = solver.solve(coma, molecule).raise_if_not_converged()
+    field = solution.radiation_field
+    return {"state_jBar": field.jBar,
+            "state_lambda_star": field.lambda_star,
+            "state_escape_probability": field.escape_probability,
+            "state_pair_rates": solver.se_solver.build(coma, molecule, field).pair_rates}
+
+
+def miro_557(coma, molecule, views):
+    """MIRO's 557 GHz line for each ``(distance [m], pointing offset [rad])``: `(nview, nchannel)`."""
+
+    line = molecule.transitions[0]
+    window = miro_window("H2_16O", nu_ref=line.nu_ul)
+    spectra = [SphericalFormalSolver().solve(
+        coma, molecule,
+        MIROInstrument(distance=distance, pointing_offset=offset, spectral_windows=window),
+        lines=[line]) for distance, offset in views]
+    return {"result_ta": np.stack([s.ta for s in spectra]),
+            "result_ta_continuum": np.stack([s.ta_continuum for s in spectra])}
+
+
 # --- cases -----------------------------------------------------------------------
+
+
+def two_level_water(rt_solver=None):
+    """Two-level ortho-H2O (`Water`) in the 3.5 AU coma of Lee et al. (2011).
+
+    With the default H2O-H2O rates of `Water` (constant below 100 K), not those of the
+    seven-level cases. LTE without `rt_solver`. MIRO's 557 GHz line from 100 km, beam on
+    the nucleus.
+    """
+
+    molecule = Water()
+    coma = lee2011().build_coma(3.5, molecule, ncell=100)
+    state = {} if rt_solver is None else solve_populations(coma, molecule, rt_solver,
+                                                           MolecularCollision())
+    return {
+        **coma_inputs(coma), **line_inputs(molecule.transitions), **state,
+        "result_frac": coma.frac,
+        "result_T_ex_557": excitation_temperature(coma, molecule.transitions[0]),
+        **miro_557(coma, molecule, [(100.0e3, 0.0)]),
+    }
+
+
+def two_level_water_lte():
+    return two_level_water()
+
+
+def two_level_water_local_ep():
+    return two_level_water(LocalEscapeProbabilitySolver())
+
+
+def lee2011_water(r_h, rt_solver, ncell):
+    """Seven-level ortho-H2O of Lee et al. (2011) at `r_h` [AU], black nucleus.
+
+    MIRO's 557 GHz line from 10, 100 and 1000 km: first with the beam on the nucleus,
+    then with its centre one beam width (FWHM) off the limb.
+    """
+
+    setup = lee2011()
+    molecule = setup.seven_level_water()
+    coma = setup.build_coma(r_h, molecule, ncell=ncell)
+    state = solve_populations(coma, molecule, rt_solver, MolecularCollision())
+    distances = [10.0e3, 100.0e3, 1000.0e3]
+    nadir = [(d, 0.0) for d in distances]
+    off_limb = [(d, np.arcsin(setup.R_NUCLEUS / d) + MIRO_BEAM_FWHM) for d in distances]
+    return {
+        **coma_inputs(coma), **line_inputs(molecule.transitions), **state,
+        "result_frac": coma.frac,
+        "result_T_ex_557": excitation_temperature(coma, molecule.transitions[0]),
+        **miro_557(coma, molecule, nadir + off_limb),
+    }
+
+
+def lee2011_3p5au_local_ep():
+    return lee2011_water(3.5, LocalEscapeProbabilitySolver(), ncell=200)
+
+
+def lee2011_2p5au_local_ep():
+    return lee2011_water(2.5, LocalEscapeProbabilitySolver(), ncell=200)
+
+
+def lee2011_1p3au_local_ep():
+    return lee2011_water(1.3, LocalEscapeProbabilitySolver(), ncell=200)
+
+
+def lee2011_3p5au_spherical():
+    return lee2011_water(3.5, SphericalLambdaSolver(), ncell=100)
+
+
+def atlas_hdo(rt_solver=None):
+    """HDO 241.56 GHz in 3I/ATLAS through ALMA Band 6, as in `Integration/test_alma_hdo.py`.
+
+    The best-fit temperature, production rates, outflow and line shift of Salazar Manzano
+    et al. (2026), but photodissociation rates of 1.3e-5 (HDO) and 1.042e-5 s^-1 (water) at
+    1 AU instead of their active-Sun values. Thermalizing collisions and PSG pumping; no
+    radiating nucleus. LTE without `rt_solver`.
+    """
+
+    molecule = Lamda.read_molecule("hdo.dat", collision_cross_section=5e-18,
+                                   solar_pumping=Psg.read_pumping("hdo.txt"))
+    coma = make_coma(
+        ncell=100, r_nucleus=2.0e3, r_outer=1.0e9, heliocentric_distance=1.37,
+        nlevel=molecule.nlevel, molecule=molecule, production_rate=1.5e27,
+        velocity_profile=VelocityProfile(v_terminal=423.5, scale=1e-3),
+        temperature_profile=TemperatureProfile(t0=70.4, a=0.0, b=1.0),
+        density_profile=DensityProfile(beta=1.3e-5),
+        electron_profile=ElectronProfile(x_ne=0.2, k_rec300=3.0e-13),
+        background=BackgroundGas(production_rate=1.6e29), initializer=LTEInitializer())
+    state = {} if rt_solver is None else solve_populations(coma, molecule, rt_solver,
+                                                           ThermalizingCollision())
+    nu = 241.561550e9
+    window = SpectralWindow(frequency=nu + 244166.0 * np.arange(-12, 13), nu_ref=nu,
+                            channel_average=2)
+    alma = ALMAInstrument(distance=2.24 * AU, beam=GaussianBeam.from_arcsec(5.94, 4.65, 76.6),
+                          spectral_windows=window, flux_recovery=0.62)
+    spectrum = SphericalFormalSolver(velocity_offset=80.4).solve(coma, molecule, alma)
+    return {
+        **coma_inputs(coma), **line_inputs(molecule.transitions), **state,
+        "result_frac": coma.frac,
+        "result_flux_density": spectrum.flux_density,
+    }
+
+
+def atlas_hdo_lte():
+    return atlas_hdo()
+
+
+def atlas_hdo_local_ep():
+    """Local EP with 16 directions instead of the default 48.
+
+    The outflow has its terminal speed, so `dv/dr` is only round-off, and the most radial
+    of 48 directions depends on it enough to change the rates by more than `RTOL` from one
+    NumPy version or CPU to another. With 16 directions `jBar` differs by up to 9 % of the
+    peak of a line from the default, and the spectrum by 1.1e-4 of its peak.
+    """
+
+    return atlas_hdo(LocalEscapeProbabilitySolver(n_mu=16))
 
 
 def reflecting_nucleus(rt_solver):
@@ -102,12 +253,7 @@ def reflecting_nucleus(rt_solver):
     coma = setup.build_coma(3.5, molecule, ncell=100)
     coma.nucleus = Nucleus(radius=setup.R_NUCLEUS, emissivity=0.9,
                            brightness_temperature=setup.CASES[3.5]["T_surf"])
-    solver = NonLTESolver(
-        rt_solver=rt_solver, tolerance=ITERATION_TOLERANCE, max_iter=60,
-        mechanisms=[SpontaneousEmission(), StimulatedEmission(), RadiativeAbsorption(),
-                    MolecularCollision(), ElectronCollision(), SolarPumping()])
-    solution = solver.solve(coma, molecule).raise_if_not_converged()
-    field = solution.radiation_field
+    state = solve_populations(coma, molecule, rt_solver, MolecularCollision())
 
     line = molecule.transitions[0]
     miro = MIROInstrument(distance=100.0e3,
@@ -115,10 +261,7 @@ def reflecting_nucleus(rt_solver):
     spectrum = SphericalFormalSolver().solve(coma, molecule, miro, lines=[line])
     return {
         **coma_inputs(coma), **line_inputs(molecule.transitions),
-        "state_jBar": field.jBar,
-        "state_lambda_star": field.lambda_star,
-        "state_escape_probability": field.escape_probability,
-        "state_pair_rates": solver.se_solver.build(coma, molecule, field).pair_rates,
+        **state,
         "result_frac": coma.frac,
         "result_T_ex_557": excitation_temperature(coma, line),
         "result_ta": spectrum.ta,
@@ -171,6 +314,14 @@ def overlapping_methanol():
 
 
 CASES = {
+    "two_level_water_lte": two_level_water_lte,
+    "two_level_water_local_ep": two_level_water_local_ep,
+    "lee2011_3p5au_local_ep": lee2011_3p5au_local_ep,
+    "lee2011_2p5au_local_ep": lee2011_2p5au_local_ep,
+    "lee2011_1p3au_local_ep": lee2011_1p3au_local_ep,
+    "lee2011_3p5au_spherical": lee2011_3p5au_spherical,
+    "atlas_hdo_lte": atlas_hdo_lte,
+    "atlas_hdo_local_ep": atlas_hdo_local_ep,
     "reflecting_nucleus_local_ep": reflecting_nucleus_local_ep,
     "reflecting_nucleus_spherical": reflecting_nucleus_spherical,
     "overlapping_methanol": overlapping_methanol,
@@ -183,9 +334,9 @@ CASES = {
 def difference(name, value, golden):
     """Largest difference of `value` from `golden`, to be compared with `RTOL`.
 
-    Relative to each entry, or to the peak for `RELATIVE_TO_PEAK`. `state_jBar`
-    `(ncell, nline)` is measured against the peak of each line, and each entry is
-    also held to `JBAR_ENTRY_RTOL`, scaled here so that its limit is `RTOL` too.
+    Relative to each entry, or to the peak of each spectrum for `RELATIVE_TO_PEAK`. The
+    `PER_LINE` arrays are measured against the peak of each line, and each entry is also
+    held to `PER_LINE_ENTRY_RTOL`, scaled here so that its limit is `RTOL` too.
     """
 
     value, golden = np.asarray(value), np.asarray(golden)
@@ -199,12 +350,12 @@ def difference(name, value, golden):
     if not change.any():
         return 0.0
     scale = np.abs(golden)
-    if name == "state_jBar":
+    if name in PER_LINE:
         per_line = relative_change(change, np.broadcast_to(scale.max(axis=0), scale.shape))
         per_entry = relative_change(change, scale)
-        return max(per_line, per_entry * (RTOL / JBAR_ENTRY_RTOL))
+        return max(per_line, per_entry * (RTOL / PER_LINE_ENTRY_RTOL))
     if name in RELATIVE_TO_PEAK:
-        scale = np.full_like(scale, scale.max())
+        scale = np.broadcast_to(scale.max(axis=-1, keepdims=True), scale.shape)
     return relative_change(change, scale)
 
 
