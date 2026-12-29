@@ -232,7 +232,9 @@ def atlas_hdo_local_ep():
     The outflow has its terminal speed, so `dv/dr` is only round-off, and the most radial
     of 48 directions depends on it enough to change the rates by more than `RTOL` from one
     NumPy version or CPU to another. With 16 directions `jBar` differs by up to 9 % of the
-    peak of a line from the default, and the spectrum by 1.1e-4 of its peak.
+    peak of a line from the default, and the spectrum by 1.1e-4 of its peak. The largest
+    `jBar` differences are in inverted lines, where `jBar` does not converge with the number
+    of directions (issue #39), so the default is not more accurate there.
     """
 
     return atlas_hdo(LocalEscapeProbabilitySolver(n_mu=16))
