@@ -33,6 +33,9 @@ def test_difference_measures():
     assert difference("state_x", golden * (1.0 + 1.0e-8), golden) == pytest.approx(1.0e-8, rel=1e-6)
     assert difference("state_x", golden + [1.0e-30, 0.0, 0.0], golden) == np.inf
     assert difference("result_ta", golden + [2.0e-8, 0.0, 0.0], golden) == pytest.approx(1.0e-8)
+    # several spectra: each is measured against its own peak
+    spectra = np.array([[0.0, 1.0], [0.0, 1.0e-6]])
+    assert difference("result_ta", spectra + [[0.0, 0.0], [1.0e-14, 0.0]], spectra) == pytest.approx(1.0e-8)
     with pytest.raises(AssertionError, match="dtype"):
         difference("state_x", golden.astype(np.float32), golden)
     with pytest.raises(AssertionError, match="shape"):

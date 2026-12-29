@@ -6,6 +6,14 @@ runs every case again and compares, so a refactoring that changes a number fails
 
 | case | what it covers |
 |---|---|
+| `two_level_water_lte` | two-level ortho-H2O in the 3.5 AU coma of Lee et al. (2011), 100 cells, LTE; MIRO 557 GHz from 100 km |
+| `two_level_water_local_ep` | the same, non-LTE with Local EP |
+| `lee2011_3p5au_local_ep` | seven-level ortho-H2O of Lee et al. (2011) at 3.5 AU, 200 cells, black nucleus, Local EP; MIRO 557 GHz from 10, 100 and 1000 km, on the nucleus and one beam width off the limb |
+| `lee2011_2p5au_local_ep` | the same at 2.5 AU |
+| `lee2011_1p3au_local_ep` | the same at 1.3 AU |
+| `lee2011_3p5au_spherical` | the same at 3.5 AU with the spherical Λ solver, 100 cells |
+| `atlas_hdo_lte` | HDO in 3I/ATLAS, 30 levels, 100 cells, LTE; ALMA 241.56 GHz |
+| `atlas_hdo_local_ep` | the same, non-LTE with Local EP, thermalizing collisions and PSG pumping |
 | `reflecting_nucleus_local_ep` | seven-level ortho-H2O at 3.5 AU, 100 cells, nucleus of emissivity 0.9, Local EP; MIRO 557 GHz from 100 km |
 | `reflecting_nucleus_spherical` | the same with the spherical Λ solver |
 | `overlapping_methanol` | A-CH3OH near 241.8 GHz in LTE, two lines 1 kHz apart, optically thick; ALMA Band 6 |
@@ -17,12 +25,15 @@ rates, or the line opacity and emission) and `result_*` (populations, `T_ex`,
 spectra). When a test fails, the first group that differs shows where to look.
 `provenance` is a JSON string with the version, the commit of the model code
 (`model_commit`), the iteration tolerance and the Python, NumPy and SciPy versions.
-Files written from now on also record the commit of `golden_cases.py` (`cases_commit`).
-The `model_commit` of the three files above is 2669a0c, which differs from the v1.0.0
-tag only in `ComaSpec/data/lamda/README.md`.
+All files but the first three written (`reflecting_nucleus_*`, `overlapping_methanol`)
+also record the commit of `golden_cases.py` (`cases_commit`). The `model_commit` of those
+three is 2669a0c, which differs from the v1.0.0 tag only in `ComaSpec/data/lamda/README.md`.
+
+The spectra of the `lee2011_*` cases are `(view, channel)`: the three distances on the
+nucleus, then the same three off the limb.
 
 The non-LTE iterations are converged to 1e-12. The comparison allows 1e-10,
-relative to each entry, or to the peak for line spectra (`result_ta`,
+relative to each entry, or to the peak of each spectrum for line spectra (`result_ta`,
 `result_flux_density`), whose wings go to zero. `state_jBar` is compared to 1e-10 of
 the peak of each line, and each entry to 1e-6: far from the nucleus it falls to 1e-11
 of the peak, where round-off depends on the NumPy version and the CPU. The data types
