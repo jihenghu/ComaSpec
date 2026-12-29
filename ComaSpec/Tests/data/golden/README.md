@@ -34,9 +34,11 @@ nucleus, then the same three off the limb.
 
 The non-LTE iterations are converged to 1e-12. The comparison allows 1e-10,
 relative to each entry, or to the peak of each spectrum for line spectra (`result_ta`,
-`result_flux_density`), whose wings go to zero. `state_jBar` is compared to 1e-10 of
-the peak of each line, and each entry to 1e-6: far from the nucleus it falls to 1e-11
-of the peak, where round-off depends on the NumPy version and the CPU. The data types
+`result_flux_density`), whose wings go to zero. `state_jBar` and
+`state_lambda_star` are compared to 1e-10 of the peak of each line, and each entry to 1e-6.
+Their smallest entries carry round-off that depends on the NumPy version and the CPU: far
+from the nucleus `jBar` falls to 1e-11 of its peak, and `Λ*` goes through zero with the
+opacity where the populations of a line become inverted. The data types
 must match too.
 
 ## Replacing a file

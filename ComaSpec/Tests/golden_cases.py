@@ -46,11 +46,15 @@ LEE_SETUP = Path(__file__).resolve().parents[2] / "examples" / "papers" / "Lee20
 #: Convergence of the non-LTE iteration, far below the comparison tolerance.
 ITERATION_TOLERANCE = 1.0e-12
 #: Largest accepted difference: relative per entry, or relative to the peak for spectra
-#: and, for `jBar`, relative to the peak of each line.
+#: and, for `PER_LINE`, relative to the peak of each line.
 RTOL = 1.0e-10
-#: Largest accepted relative difference of a single `jBar` entry. Far from the nucleus
-#: `jBar` falls to 1e-11 of its peak, where round-off depends on the NumPy version and the CPU.
-JBAR_ENTRY_RTOL = 1.0e-6
+#: Arrays `(ncell, nline)` compared relative to the peak of each line, because round-off,
+#: which depends on the NumPy version and the CPU, is large in their smallest entries: `jBar`
+#: falls to 1e-11 of its peak far from the nucleus, and `Λ*` goes through zero with the
+#: opacity where the populations of a line become inverted.
+PER_LINE = frozenset({"state_jBar", "state_lambda_star"})
+#: Largest accepted relative difference of a single entry of the `PER_LINE` arrays.
+PER_LINE_ENTRY_RTOL = 1.0e-6
 #: Arrays that cross or approach zero, compared relative to the peak of each spectrum (last axis).
 RELATIVE_TO_PEAK = frozenset({"result_ta", "result_flux_density"})
 
@@ -317,9 +321,9 @@ CASES = {
 def difference(name, value, golden):
     """Largest difference of `value` from `golden`, to be compared with `RTOL`.
 
-    Relative to each entry, or to the peak of each spectrum for `RELATIVE_TO_PEAK`. `state_jBar`
-    `(ncell, nline)` is measured against the peak of each line, and each entry is
-    also held to `JBAR_ENTRY_RTOL`, scaled here so that its limit is `RTOL` too.
+    Relative to each entry, or to the peak of each spectrum for `RELATIVE_TO_PEAK`. The
+    `PER_LINE` arrays are measured against the peak of each line, and each entry is also
+    held to `PER_LINE_ENTRY_RTOL`, scaled here so that its limit is `RTOL` too.
     """
 
     value, golden = np.asarray(value), np.asarray(golden)
@@ -333,10 +337,10 @@ def difference(name, value, golden):
     if not change.any():
         return 0.0
     scale = np.abs(golden)
-    if name == "state_jBar":
+    if name in PER_LINE:
         per_line = relative_change(change, np.broadcast_to(scale.max(axis=0), scale.shape))
         per_entry = relative_change(change, scale)
-        return max(per_line, per_entry * (RTOL / JBAR_ENTRY_RTOL))
+        return max(per_line, per_entry * (RTOL / PER_LINE_ENTRY_RTOL))
     if name in RELATIVE_TO_PEAK:
         scale = np.broadcast_to(scale.max(axis=-1, keepdims=True), scale.shape)
     return relative_change(change, scale)
