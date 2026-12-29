@@ -50,8 +50,9 @@ ITERATION_TOLERANCE = 1.0e-12
 RTOL = 1.0e-10
 #: Arrays `(ncell, nline)` compared relative to the peak of each line, because round-off,
 #: which depends on the NumPy version and the CPU, is large in their smallest entries: `jBar`
-#: falls to 1e-11 of its peak far from the nucleus, and `Λ*` goes through zero with the
-#: opacity where the populations of a line become inverted.
+#: falls to 1e-11 of its peak far from the nucleus, and `Λ*` in Local EP depends on `dv/dr`,
+#: which is only round-off where the outflow has reached its terminal speed; it also goes
+#: through zero where a line becomes inverted.
 PER_LINE = frozenset({"state_jBar", "state_lambda_star"})
 #: Largest accepted relative difference of a single entry of the `PER_LINE` arrays.
 PER_LINE_ENTRY_RTOL = 1.0e-6
@@ -124,7 +125,9 @@ def miro_557(coma, molecule, views):
 def two_level_water(rt_solver=None):
     """Two-level ortho-H2O (`Water`) in the 3.5 AU coma of Lee et al. (2011).
 
-    LTE without `rt_solver`. MIRO's 557 GHz line from 100 km, beam on the nucleus.
+    With the default H2O-H2O rates of `Water` (constant below 100 K), not those of the
+    seven-level cases. LTE without `rt_solver`. MIRO's 557 GHz line from 100 km, beam on
+    the nucleus.
     """
 
     molecule = Water()
@@ -188,8 +191,10 @@ def lee2011_3p5au_spherical():
 def atlas_hdo(rt_solver=None):
     """HDO 241.56 GHz in 3I/ATLAS through ALMA Band 6, as in `Integration/test_alma_hdo.py`.
 
-    The best fit of Salazar Manzano et al. (2026), with thermalizing collisions and PSG
-    pumping; no radiating nucleus. LTE without `rt_solver`.
+    The best-fit temperature, production rates, outflow and line shift of Salazar Manzano
+    et al. (2026), but photodissociation rates of 1.3e-5 (HDO) and 1.042e-5 s^-1 (water) at
+    1 AU instead of their active-Sun values. Thermalizing collisions and PSG pumping; no
+    radiating nucleus. LTE without `rt_solver`.
     """
 
     molecule = Lamda.read_molecule("hdo.dat", collision_cross_section=5e-18,
@@ -222,7 +227,15 @@ def atlas_hdo_lte():
 
 
 def atlas_hdo_local_ep():
-    return atlas_hdo(LocalEscapeProbabilitySolver())
+    """Local EP with 16 directions instead of the default 48.
+
+    The outflow has its terminal speed, so `dv/dr` is only round-off, and the most radial
+    of 48 directions depends on it enough to change the rates by more than `RTOL` from one
+    NumPy version or CPU to another. With 16 directions `jBar` differs by up to 9 % of the
+    peak of a line from the default, and the spectrum by 1.1e-4 of its peak.
+    """
+
+    return atlas_hdo(LocalEscapeProbabilitySolver(n_mu=16))
 
 
 def reflecting_nucleus(rt_solver):
