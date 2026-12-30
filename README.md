@@ -133,6 +133,7 @@ workflow, the tests, and the rules for notebooks.
 ComaSpec/         the package
   Core/           Coma, ComaFactory, Molecule, Observer
   Profiles/       density / temperature / velocity / electron profiles
+  Kernels/        the formulas as pure functions of arrays, independent of the array library
   Geometry/       placeholder; the spherical ray tracer is in RTSolvers/ShellRays.py
   Spectroscopy/   MolecularLine, BuiltinLines, LAMDA and PSG readers (HITRAN and CDMS planned),
                   line profiles, line optics, photodestruction rates
@@ -142,7 +143,7 @@ ComaSpec/         the package
                   SphericalFormalSolver
   Results/        MeanRadiationField, NonLTESolution, FormalSolution, Spectrum
   Instruments/    beam pattern, spectral window, ALMA, MIRO
-  Utils/          Constants, Indices, Numerics, Units, Validation
+  Utils/          Backend, Constants, Indices, Numerics, Units, Validation
   Tests/          Unit / Integration / Benchmarks
   data/           LAMDA, PSG pumping and photodestruction-rate files
 examples/         tutorials, solver validation, paper reproductions

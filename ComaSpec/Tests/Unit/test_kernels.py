@@ -1,0 +1,161 @@
+"""The array backend, the rules every kernel follows, and the first kernels."""
+
+from __future__ import annotations
+
+import ast
+import copy
+import pickle
+import subprocess
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from ComaSpec.Kernels import Radiation, Rates
+from ComaSpec.Rates import SpontaneousEmission
+from ComaSpec.RTSolvers.RTSolver import planck
+from ComaSpec.Utils.Backend import NAMES, NUMPY, Backend
+from ComaSpec.Utils.Constants import h, k_B
+from ComaSpec.Utils.Validation import ValidationError
+
+KERNELS = Path(Radiation.__file__).parent
+ARRAY_LIBRARIES = {"numpy", "scipy", "jax", "cupy", "torch"}
+
+
+# --- backend ---------------------------------------------------------------------
+
+
+def test_numpy_backend_provides_every_name():
+    assert all(getattr(NUMPY, name) is not None for name in NAMES)
+    assert NUMPY.exp is np.exp and NUMPY.solve is np.linalg.solve
+    assert repr(NUMPY) == "Backend('numpy')"
+
+
+def test_backend_is_complete_and_read_only():
+    functions = {name: getattr(NUMPY, name) for name in NAMES}
+    with pytest.raises(ValueError, match="missing .*'exp'"):
+        Backend("partial", {k: v for k, v in functions.items() if k != "exp"})
+    with pytest.raises(ValueError, match="unknown .*'sinh'"):
+        Backend("larger", {**functions, "sinh": np.sinh})
+    with pytest.raises(AttributeError, match="not a backend function"):
+        NUMPY.sinh
+    with pytest.raises(AttributeError, match="read-only"):
+        NUMPY.exp = np.sinh
+
+
+def test_backend_is_copied_and_pickled_by_reference():
+    assert copy.deepcopy({"xp": NUMPY})["xp"] is NUMPY
+    assert pickle.loads(pickle.dumps(NUMPY)) is NUMPY
+
+
+def test_importing_comaspec_loads_no_other_array_library():
+    code = ("import sys, ComaSpec.Populations, ComaSpec.RTSolvers, ComaSpec.Instruments; "
+            "print([m for m in ('jax', 'cupy', 'torch') if m in sys.modules])")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
+                         cwd=Path(__file__).resolve().parents[3])
+    assert out.stdout.strip() == "[]"
+
+
+# --- rules for the source of a kernel ----------------------------------------------
+
+
+def violations(source):
+    """What the source of a kernel module does against the rules in `Utils/Backend.py`."""
+
+    found = []
+    tree = ast.parse(source)
+    for node in ast.walk(tree):
+        if isinstance(node, (ast.Raise, ast.Assert)):
+            found.append(f"line {node.lineno}: raises")
+        elif isinstance(node, (ast.Assign, ast.AugAssign, ast.AnnAssign)):
+            targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+            written = [t for target in targets for t in ast.walk(target)]
+            if isinstance(node, ast.AugAssign) or any(isinstance(t, ast.Subscript) for t in written):
+                found.append(f"line {node.lineno}: writes in place")
+        elif isinstance(node, ast.keyword) and node.arg == "out":
+            found.append(f"line {node.value.lineno}: writes in place")
+        elif isinstance(node, ast.Import):
+            names = {alias.name.split(".")[0] for alias in node.names}
+            if names & ARRAY_LIBRARIES:
+                found.append(f"line {node.lineno}: imports an array library")
+        elif isinstance(node, ast.ImportFrom):
+            if (node.module or "").split(".")[0] in ARRAY_LIBRARIES:
+                found.append(f"line {node.lineno}: imports an array library")
+    for node in tree.body:
+        if isinstance(node, ast.FunctionDef):
+            args = node.args
+            if not args.args or args.args[-1].arg != "xp" or args.defaults or args.kwonlyargs:
+                found.append(f"line {node.lineno}: {node.name} must take xp last, without defaults")
+    return found
+
+
+@pytest.mark.parametrize("path", sorted(KERNELS.glob("*.py")), ids=lambda path: path.stem)
+def test_kernels_follow_the_rules(path):
+    assert violations(path.read_text(encoding="utf-8")) == []
+
+
+@pytest.mark.parametrize("body, problem", [
+    ("def f(a, xp):\n    a[0] = 1.0\n    return a", "writes in place"),
+    ("def f(a, xp):\n    a += 1.0\n    return a", "writes in place"),
+    ("def f(a, xp):\n    a[0], b = 1.0, 2.0\n    return b", "writes in place"),
+    ("def f(a, xp):\n    return xp.exp(a, out=a)", "writes in place"),
+    ("def f(a, xp):\n    raise ValueError", "raises"),
+    ("def f(a, xp):\n    assert a\n    return a", "raises"),
+    ("import numpy as np", "imports an array library"),
+    ("from scipy.special import erf", "imports an array library"),
+    ("def f(a):\n    return a", "must take xp last"),
+    ("def f(a, xp=None):\n    return a", "must take xp last"),
+])
+def test_the_rule_check_finds_violations(body, problem):
+    assert any(problem in line for line in violations(body))
+
+
+# --- kernels -----------------------------------------------------------------------
+
+
+def test_source_function_is_zero_where_it_is_not_defined():
+    K = np.array([2.0, 0.0, 4.0, -1.0])
+    E = np.array([6.0, 1.0, 1.0, 1.0])
+    with np.errstate(all="raise"):
+        S, defined = Radiation.source_function(K, E, np.array([False, False, True, False]), NUMPY)
+    assert S.tolist() == [3.0, 0.0, 0.0, 0.0]
+    assert defined.tolist() == [True, False, False, False]
+
+
+def test_escape_kernels_and_planck_form_no_invalid_values():
+    tau = np.array([0.0, 1.0e-300, 1.0e-4, 1.0e-2, 1.0, 1.0e3])
+    with np.errstate(all="raise", under="ignore"):
+        beta, trapped = Radiation.escape_beta(tau, NUMPY), Radiation.trapped_per_tau(tau, NUMPY)
+        B = Radiation.planck(5.57e11, np.array([0.0, 1.0e-3, 50.0]), NUMPY)
+        # h nu / k_B T = 599 and 601, either side of the cut
+        edge = Radiation.planck(5.57e11, h * 5.57e11 / k_B / np.array([599.0, 601.0]), NUMPY)
+    assert beta[0] == 1.0 and trapped[0] == 0.5
+    assert np.allclose(1.0 - beta, trapped * tau, rtol=1.0e-12, atol=1.0e-15)
+    assert B[0] == 0.0 and B[1] == 0.0 and B[2] > 0.0
+    assert 0.0 < edge[0] < 1.0e-260 and edge[1] == 0.0
+
+
+def test_the_public_planck_keeps_scalars():
+    assert type(planck(5.57e11, 50.0)) is np.float64
+    assert planck(5.57e11, np.array([50.0])).shape == (1,)
+
+
+@pytest.mark.parametrize("T, valid", [(50.0, True), (0.0, False), (-1.0, False),
+                                      (np.nan, False), (np.inf, False)])
+def test_detailed_balance_flags_the_temperature_and_the_object_raises(T, valid):
+    temperature = np.array([20.0, T])
+    with np.errstate(all="raise"):
+        k_lu, flag = Rates.detailed_balance(2.0, 3.0, 20.0 * k_B, temperature, NUMPY)
+    assert bool(flag) is valid
+    assert k_lu[0] == pytest.approx(6.0 * np.exp(-1.0), rel=1.0e-14)
+    line = SimpleNamespace(g_upper=3.0, g_lower=1.0, E_upper=20.0 * k_B, E_lower=0.0)
+    mechanism = SpontaneousEmission()
+    if valid:
+        result = mechanism.detailed_balance(2.0, line=line, temperature=temperature)
+        assert np.array_equal(result, k_lu)
+    else:
+        with pytest.raises(ValidationError, match="SpontaneousEmission: collider temperature must "
+                                                  "be finite and positive"):
+            mechanism.detailed_balance(2.0, line=line, temperature=temperature)

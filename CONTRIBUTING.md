@@ -43,6 +43,8 @@ pytest ComaSpec/Tests/Unit/test_photorates.py
   `python -c "from ComaSpec.Spectroscopy import Psg; Psg.path('ch3oh.txt')"`; one
   ALMA test needs the 4 Nov 2025 Band 6 image cube, which is not distributed, so it
   normally skips.
+* Functions in `ComaSpec/Kernels/` follow the rules in the docstring of
+  `ComaSpec/Utils/Backend.py`; `Unit/test_kernels.py` checks most of them.
 * A new feature comes with tests, and a bug fix with a test that fails without it.
 
 ## Notebooks (`examples/`)
