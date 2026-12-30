@@ -22,12 +22,16 @@
 
 ```bash
 pip install -e ".[dev]"
-pytest                      # all tests
+pytest                      # all tests, one at a time (several minutes)
+pytest -n auto --dist worksteal  # all tests in parallel, as in CI
 pytest ComaSpec/Tests/Unit  # unit tests only
 pytest ComaSpec/Tests/Unit/test_photorates.py
 ```
 
 * CI runs Python 3.11. The package supports Python ≥ 3.9.
+* Tests run in parallel in CI, so a test must not depend on another one or on their order.
+  Most of the time goes into the golden cases (`Integration/test_golden.py`). In parallel
+  runs, set `OPENBLAS_NUM_THREADS=1` so that the processes do not compete for the cores.
 * Tests live in `ComaSpec/Tests/` (`Unit/`, `Integration/`, `Benchmarks/`, the
   last still empty). Select tests by directory: the pytest markers `unit`,
   `integration` and `benchmark` are defined in `pyproject.toml`, but most files do

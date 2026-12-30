@@ -35,7 +35,7 @@ cupy = ["cupy"]
 jax = ["jax", "jaxlib"]
 # Optional DISORT integrator used only by SphericalDisortSolver (non-scattering cross-check).
 disort = ["pydisort", "torch"]
-dev = ["pytest>=7.0"]
+dev = ["pytest>=7.0", "pytest-xdist>=3.2"]
 # What the notebooks in examples/ need on top of the core.
 examples = ["matplotlib>=3.5", "jupyterlab"]
 
