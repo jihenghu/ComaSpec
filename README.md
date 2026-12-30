@@ -9,8 +9,8 @@ comae.
 
 ComaSpec is designed around the underlying physics: physical entities are
 first-class objects (`Coma`, `MolecularLine`, `MeanRadiationField`, `Spectrum`),
-state is stored as contiguous `float64` arrays, and algorithms are vectorized for
-NumPy/CuPy/JAX.
+and state is stored as contiguous `float64` arrays. The code runs on NumPy; a JAX
+backend with gradients is planned for version 2.0.
 
 > **Physics determines the software architecture.**
 
@@ -28,13 +28,20 @@ The Local EP and spherical Λ solvers, accelerated Λ-iteration (ALI), and the
 MIRO and ALMA instruments are implemented. Bundled data in `ComaSpec/data/`:
 LAMDA files, PSG fluorescence pumping and the Huebner & Mukherjee (2015)
 photodestruction rates; the Buffa et al. (2000) water-collision table is in
-`Spectroscopy/WaterCollisionRates.py`. Monte Carlo and plane-parallel
-DISORT solvers are planned. The design rules live in the
+`Spectroscopy/WaterCollisionRates.py`. The design rules live in the
 [design spec](https://github.com/jihenghu/ComaSpec/blob/529ae27/ComaSpec-project-design-spec-v2.md).
+
+Planned:
+
+* **1.1 and 1.2**: the formulas move into pure functions (`ComaSpec/Kernels/`) that can
+  run on NumPy or JAX. The user interface stays the same, and the results agree with
+  1.0.0 to about 1e-10. Version 1.1 will require Python 3.12.
+* **2.0**: an optional JAX backend, gradients of the spectrum, and parameter retrieval
+  with emcee or PyMC; see [the planned interface](#planned-for-version-20-jax-gradients-and-retrieval).
 
 ## Install (development)
 
-Requires pip ≥ 21.3 for the editable install.
+Requires Python ≥ 3.9, and pip ≥ 21.3 for the editable install.
 
 ```bash
 git clone https://github.com/jihenghu/ComaSpec.git
@@ -100,6 +107,100 @@ for spectra; [`examples/README.md`](examples/README.md) lists all the notebooks.
 Which radiative-transfer solver to use, and how far each has been checked, is in
 [`examples/validation/README.md`](examples/validation/README.md).
 
+## Speed: plain and accelerated iteration
+
+Accelerated Λ-iteration (ALI) lowers the number of iterations; the converged populations
+are the same. Continuing from the quickstart, this compares it with plain iteration in a denser coma (Q = 10²⁹ s⁻¹):
+
+```python
+from time import perf_counter
+
+for acceleration in ("none", "ali"):
+    coma = make_coma(ncell=100, r_nucleus=2.0e3, r_outer=1.0e9, heliocentric_distance=1.0,
+                     production_rate=1.0e29, nlevel=water.nlevel, molecule=water,
+                     initializer=LTEInitializer())
+    solver = NonLTESolver(rt_solver=LocalEscapeProbabilitySolver(), mechanisms=mechanisms,
+                          acceleration=acceleration, tolerance=1.0e-6)
+    start = perf_counter()
+    result = solver.solve(coma, water)
+    print(f"{acceleration}: {result.n_iter} iterations, {perf_counter() - start:.2f} s")
+```
+
+It prints (the times depend on the machine)
+
+```
+none: 73 iterations, 0.03 s
+ali: 21 iterations, 0.01 s
+```
+
+At the same `tolerance`, plain iteration stops further from the solution than ALI, so
+a fair comparison uses the error against a tightly converged run, as in
+[`examples/validation/03_ali_convergence.ipynb`](examples/validation/03_ali_convergence.ipynb).
+
+## Planned for version 2.0: JAX, gradients and retrieval
+
+**None of the code in this section works yet.** It shows the agreed interface; names may
+still change. The quickstart above stays valid.
+
+A `SpectrumForwardModel` turns parameters into a spectrum. It takes a recipe for the coma
+instead of a finished coma, and a list of free parameters:
+
+```python
+recipe = ComaRecipe(...)                       # the arguments of make_coma
+parameters = ParameterSpec([
+    Parameter("log10_Q", target="coma.production_rate", scale="log10", bounds=(25, 29)),
+    Parameter("T0", target="temperature.t0", bounds=(20, 150)),
+])
+model = SpectrumForwardModel(recipe, water, telescope, parameters=parameters,
+                             solver=NonLTESolver(...),
+                             formal_solver=SphericalFormalSolver(),
+                             backend="jax",            # default "numpy"
+                             gradient_mode="auto")     # or "forward", "reverse"
+
+flux = model.predict(theta)                    # one spectrum
+flux = model.predict_batch(thetas)             # many spectra
+jacobian = model.jacobian(theta)               # d flux / d theta, JAX only
+coma = model.build_coma(theta)                 # the profiles, for plots
+info = model.solve(theta)                      # populations, iterations, residual, status
+```
+
+Retrieval with emcee needs no gradient and runs on either backend:
+
+```python
+def log_prob(thetas):
+    flux, status = model.predict_batch(thetas, return_status=True)
+    logp = np.full(len(thetas), -np.inf)
+    ok = status == 0
+    logp[ok] = log_prior(thetas[ok]) - 0.5 * (((data - flux[ok]) / sigma) ** 2).sum(axis=1)
+    return logp
+
+sampler = emcee.EnsembleSampler(nwalker, nparam, log_prob, vectorize=True)
+```
+
+Retrieval with PyMC 6 uses the gradient, so it needs `backend="jax"`:
+
+```python
+with build_pymc_model(model, data=data, noise="window", priors="uniform"):
+    idata = pm.sample(nuts_sampler="numpyro")
+```
+
+* The `NonLTESolver` given to the model is read as settings; its `solve()` is not called.
+* 64-bit mode in JAX is switched on by the user. For several processes, set
+  `JAX_ENABLE_X64=1` before Python starts.
+* In version 2.0 only Local EP will have a gradient. The spherical Λ solver will work for
+  forward runs and emcee, not for PyMC's gradient-based samplers.
+
+**Planned speed comparison.** ALI lowers the number of iterations and JAX the time per
+iteration, so each version is timed with `acceleration="none"` and `"ali"`, at the same
+error, with the JAX compile time given separately:
+
+| version | how it is run |
+|---|---|
+| 1.0.0 | the `v1.0.0` tag in its own environment, `solve()` |
+| 2.0, NumPy | `backend="numpy"` |
+| 2.0, JAX on CPU | `backend="jax"`, started with `JAX_PLATFORMS=cpu` |
+| 2.0, JAX on GPU | `backend="jax"`, started with `JAX_PLATFORMS=cuda` |
+
 ## Conventions
 
 * **Units.** SI inside the package: m, s, Hz, kg, K, and m⁻³ for densities.
@@ -131,20 +232,42 @@ workflow, the tests, and the rules for notebooks.
 
 ```
 ComaSpec/         the package
-  Core/           Coma, ComaFactory, Molecule, Observer
+  Core/           Coma, ComaFactory, Molecule, Nucleus, Observer
   Profiles/       density / temperature / velocity / electron profiles
-  Kernels/        the formulas as pure functions of arrays, independent of the array library
-  Geometry/       placeholder; the spherical ray tracer is in RTSolvers/ShellRays.py
   Spectroscopy/   MolecularLine, BuiltinLines, LAMDA and PSG readers (HITRAN and CDMS planned),
                   line profiles, line optics, photodestruction rates
   Rates/          excitation mechanisms + rate-matrix assembly
+  RTSolvers/      Local EP, spherical Λ, SphericalFormalSolver, the ray tracer (ShellRays),
+                  SphericalDisortSolver (cross-check, optional pydisort)
   Populations/    StatisticalEquilibriumSolver, NonLTESolver
-  RTSolvers/      RTSolver / FormalRTSolver + Local EP, spherical Λ,
-                  SphericalFormalSolver
-  Results/        MeanRadiationField, NonLTESolution, FormalSolution, Spectrum
   Instruments/    beam pattern, spectral window, ALMA, MIRO
-  Utils/          Backend, Constants, Indices, Numerics, Units, Validation
-  Tests/          Unit / Integration / Benchmarks
+  Results/        MeanRadiationField, NonLTESolution, FormalSolution, Spectrum
+  Kernels/        the formulas as pure functions, for NumPy or JAX (started; filled in 1.1 and 1.2)
+  Utils/          Backend (the array functions kernels may call), constants, units, validation
+  Geometry/       placeholder, empty
+  Tests/          Unit / Integration / Benchmarks, and the stored results of 1.0.0
   data/           LAMDA, PSG pumping and photodestruction-rate files
 examples/         tutorials, solver validation, paper reproductions
 ```
+
+Planned for 2.0:
+
+```
+ComaSpec/
+  Model/          SpectrumForwardModel, Parameter, ParameterSpec
+  Jax/            JAX-only code: the iteration loop, gradients, special functions
+  Retrieval/      likelihoods, diagnostics, emcee helper, build_pymc_model
+```
+
+The classes and the planned model stand side by side on the same kernels, so each formula
+is written once:
+
+```
+NonLTESolver.solve(), SphericalFormalSolver.solve()     SpectrumForwardModel.predict()
+                    NumPy                                       NumPy or JAX
+                      └──────────────────┬───────────────────────────┘
+                                      Kernels
+```
+
+Imports go one way: `Retrieval` → `Model` → `Core` and `Kernels`. `Model` loads `Jax` only
+for `backend="jax"`.
