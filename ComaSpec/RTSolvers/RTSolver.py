@@ -37,8 +37,10 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..Kernels import Radiation as kernels
 from ..Spectroscopy.GaussianLineProfile import GaussianLineProfile
 from ..Spectroscopy.LineOptics import LineOptics
+from ..Utils.Backend import NUMPY
 from ..Utils.Constants import c, h, k_B
 from ..Utils.Validation import ValidationError
 
@@ -128,13 +130,16 @@ def line_state(coma, molecule, line, *, background_temperature=T_CMB):
 
 
 def planck(nu, temperature):
-    """Planck intensity ``B_nu(T)`` [W m^-2 sr^-1 Hz^-1]; zero at ``T = 0``."""
+    """Planck intensity ``B_nu(T)`` [W m^-2 sr^-1 Hz^-1]; zero at ``T = 0``.
+
+    The NumPy entry point, like `escape_beta` and `trapped_per_tau` below; the formulas are
+    in `Kernels/Radiation.py`.
+    """
 
     nu = np.asarray(nu, dtype=np.float64)
     T = np.asarray(temperature, dtype=np.float64)
-    with np.errstate(divide="ignore", over="ignore"):
-        x = np.where(T > 0.0, h * nu / (k_B * np.where(T > 0.0, T, 1.0)), np.inf)
-        return (2.0 * h * nu**3 / c**2) / np.expm1(x)
+    with np.errstate(divide="ignore", over="ignore"):   # an infinite `T` gives inf, silently
+        return kernels.planck(nu, T, NUMPY)[()]         # a scalar for scalar input
 
 
 def radiation_temperature(nu, intensity):
@@ -151,11 +156,7 @@ def radiation_temperature(nu, intensity):
 def escape_beta(tau):
     """``beta(tau) = (1 - e^-tau)/tau`` for ``tau >= 0``, with ``beta(0) = 1``."""
 
-    tau = np.asarray(tau, dtype=np.float64)
-    small = tau < 1.0e-4
-    safe = np.where(small, 1.0, tau)
-    series = 1.0 - tau / 2.0 + tau**2 / 6.0
-    return np.where(small, series, -np.expm1(-safe) / safe)
+    return kernels.escape_beta(np.asarray(tau, dtype=np.float64), NUMPY)
 
 
 def trapped_per_tau(tau):
@@ -165,11 +166,7 @@ def trapped_per_tau(tau):
     ``(1 - beta) S`` without ever forming ``S = E/K``.
     """
 
-    tau = np.asarray(tau, dtype=np.float64)
-    small = tau < 1.0e-2
-    safe = np.where(small, 1.0, tau)
-    series = 0.5 - tau / 6.0 + tau**2 / 24.0 - tau**3 / 120.0
-    return np.where(small, series, (safe + np.expm1(-safe)) / safe**2)
+    return kernels.trapped_per_tau(np.asarray(tau, dtype=np.float64), NUMPY)
 
 
 def source_function(coma, molecule):
@@ -192,11 +189,8 @@ def source_function(coma, molecule):
         # temperature of `line_state` is as good as the RT solver's own.
         state = line_state(coma, molecule, line)
         # `line_state` already zeroes K where the populations are inverted;
-        # the inversion is excluded explicitly all the same.
-        ok = (state.K > 0.0) & ~state.inverted
-        safe_K = np.where(ok, state.K, 1.0)
-        S[:, t] = np.where(ok, state.E / safe_K, 0.0)
-        defined[:, t] = ok
+        # the kernel excludes the inversion explicitly all the same.
+        S[:, t], defined[:, t] = kernels.source_function(state.K, state.E, state.inverted, NUMPY)
     return S, defined
 
 

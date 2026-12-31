@@ -42,7 +42,8 @@ from abc import ABC, abstractmethod
 
 import numpy as np
 
-from ..Utils.Constants import k_B
+from ..Kernels import Rates as kernels
+from ..Utils.Backend import NUMPY
 from ..Utils.Validation import ValidationError, require_nonnegative
 
 
@@ -125,12 +126,13 @@ class TransitionMechanism(ABC):
         """
 
         T = np.asarray(temperature, dtype=np.float64)
-        if not np.all(np.isfinite(T)) or np.any(T <= 0.0):
+        k_lu, valid = kernels.detailed_balance(
+            rate_ul, line.g_upper / line.g_lower, line.E_upper - line.E_lower, T, NUMPY)
+        if not np.all(valid):
             raise ValidationError(
                 f"{self.name}: collider temperature must be finite and positive"
             )
-        delta_E = line.E_upper - line.E_lower
-        return rate_ul * (line.g_upper / line.g_lower) * np.exp(-delta_E / (k_B * T))
+        return k_lu
 
     def collision_dataset(self, molecule, line, *, partner):
         """Return the tabulated `CollisionData` for one transition and partner.
