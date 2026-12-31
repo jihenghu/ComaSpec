@@ -140,7 +140,7 @@ class StatisticalEquilibriumSolver:
         if bad.size:
             cell = bad[0]
             raise ValidationError(
-                "statistical equilibrium produced negative level densities in cells "
+                "statistical equilibrium produced negative or all-zero level densities in cells "
                 f"{self._cell_list(bad)}; e.g. cell {cell}: {populations[cell]!r} "
                 f"with n_tot = {n_tot[cell]:.6e} "
                 f"(model: {', '.join(self.builder.mechanism_names)})"

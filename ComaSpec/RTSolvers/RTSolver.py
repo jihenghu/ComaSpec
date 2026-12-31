@@ -96,11 +96,18 @@ class RTSolver(ABC):
     def line_states(self, coma, molecule):
         """`LineStates` of every transition of the molecule; `solve` uses this.
 
-        A subclass that replaces only `line_state` is asked line by line.
+        A subclass that replaces only `line_state` is asked line by line. Replace one of the two,
+        not both: if `line_states` is replaced too, in the same class or in a parent or child
+        of it, `line_state` may never be asked. A replaced `line_state` must not call
+        `line_states`, which would call it again without end.
         """
 
         if only_single_line_method_replaced(self, "line_state", "line_states"):
             states = [self.line_state(coma, molecule, line) for line in molecule.transitions]
+            if any(np.ndim(state.J_ext) for state in states):
+                raise ValidationError(
+                    f"{self.name}: line_state must return one number as J_ext, the same "
+                    "incident intensity for every cell")
             columns = {name: np.stack([getattr(state, name) for state in states], axis=-1)
                        for name in LineStates.__dataclass_fields__}
             return LineStates(**columns)

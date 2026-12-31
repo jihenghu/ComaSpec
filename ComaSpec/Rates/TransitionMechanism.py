@@ -44,7 +44,7 @@ import numpy as np
 
 from ..Kernels import Rates as kernels
 from ..Utils.Backend import NUMPY
-from ..Utils.LineTable import LineTable, only_single_line_method_replaced
+from ..Utils.LineTable import LineTable, method_replaced, only_single_line_method_replaced
 from ..Utils.Validation import ValidationError, require_nonnegative
 
 
@@ -87,34 +87,36 @@ class TransitionMechanism(ABC):
         Both rates are scalars or `(ncell,)` arrays in s^-1. Accumulating rather
         than assigning lets several transitions share a level pair and lets one
         mechanism contribute to every transition of the molecule. For mechanisms that go
-        line by line; the built-in ones use `downward` and `upward` and do not call this.
+        line by line; the built-in ones use `downward` and `upward`, do not call this, and
+        raise an error if a subclass replaces it.
         """
 
         rates[:, line.level_lower, line.level_upper] += rate_lu
         rates[:, line.level_upper, line.level_lower] += rate_ul
         return rates
 
-    @staticmethod
-    def downward(rate_ul, lines, molecule):
+    def downward(self, rate_ul, lines, molecule):
         """Pair rates `P` of the rates `(ncell, nline)` from the upper to the lower levels.
 
         `lines` is the `LineTable` of the molecule. The array form of `add_pair`.
         """
 
-        TransitionMechanism._check_levels(lines, molecule)
+        self._check_pairs(lines, molecule)
         return kernels.pair_matrix(rate_ul, lines.level_upper, lines.level_lower,
                                    molecule.nlevel, NUMPY)
 
-    @staticmethod
-    def upward(rate_lu, lines, molecule):
+    def upward(self, rate_lu, lines, molecule):
         """Pair rates `P` of the rates `(ncell, nline)` from the lower to the upper levels."""
 
-        TransitionMechanism._check_levels(lines, molecule)
+        self._check_pairs(lines, molecule)
         return kernels.pair_matrix(rate_lu, lines.level_lower, lines.level_upper,
                                    molecule.nlevel, NUMPY)
 
-    @staticmethod
-    def _check_levels(lines, molecule):
+    def _check_pairs(self, lines, molecule):
+        if method_replaced(self, "add_pair", TransitionMechanism):
+            raise ValidationError(
+                f"{self.name}: add_pair is replaced but not used, because the rates of all lines "
+                "are added at once; replace evaluate, or downward and upward, instead")
         levels = np.concatenate([lines.level_lower, lines.level_upper])
         if np.any((levels < 0) | (levels >= molecule.nlevel)):
             raise ValidationError(
@@ -125,21 +127,33 @@ class TransitionMechanism(ABC):
 
         `density` and `temperature` are those of the collider, `(ncell,)`. The class provides
         `deexcitation_coefficients(molecule, lines, temperature=...)`. A subclass that replaces
-        only the coefficient of one line, `deexcitation_coefficient`, is asked line by line.
+        only the coefficient of one line, `deexcitation_coefficient`, is asked line by line, and
+        so is a replaced `detailed_balance`.
         """
 
         lines = LineTable.from_lines(molecule.transitions)
         T = np.asarray(temperature, dtype=np.float64)
         if only_single_line_method_replaced(
                 self, "deexcitation_coefficient", "deexcitation_coefficients"):
-            k_ul = np.empty((T.size, molecule.ntransition))
-            for t, line in enumerate(molecule.transitions):
-                k_ul[:, t] = self.deexcitation_coefficient(molecule, line, temperature=T)
+            k_ul = self.coefficients_line_by_line(molecule, temperature=T)
         else:
             k_ul = self.deexcitation_coefficients(molecule, lines, temperature=T)
         C_ul = density[:, None] * k_ul
-        C_lu = self.detailed_balance(C_ul, line=lines, temperature=T[:, None])
+        if method_replaced(self, "detailed_balance", TransitionMechanism):
+            C_lu = np.empty_like(C_ul)
+            for t, line in enumerate(molecule.transitions):
+                C_lu[:, t] = self.detailed_balance(C_ul[:, t], line=line, temperature=T)
+        else:
+            C_lu = self.detailed_balance(C_ul, line=lines, temperature=T[:, None])
         return self.upward(C_lu, lines, molecule) + self.downward(C_ul, lines, molecule)
+
+    def coefficients_line_by_line(self, molecule, *, temperature):
+        """`k_ul (ncell, nline)` from `deexcitation_coefficient`, one line after the other."""
+
+        k_ul = np.empty((temperature.size, molecule.ntransition))
+        for t, line in enumerate(molecule.transitions):
+            k_ul[:, t] = self.deexcitation_coefficient(molecule, line, temperature=temperature)
+        return k_ul
 
     def with_tables(self, k_ul, molecule, *, temperature):
         """`k_ul (ncell, nline)`, with the tabulated coefficients where the molecule has them."""

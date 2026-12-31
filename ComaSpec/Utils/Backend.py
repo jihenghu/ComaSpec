@@ -109,8 +109,8 @@ class Backend:
 def _add_at(values, index, size):
     n = values.shape[0]
     cells = np.arange(n)[:, None] * size + index
-    return np.bincount(cells.ravel(), weights=values.ravel(),
-                       minlength=n * size).reshape((n, size))
+    sums = np.bincount(cells.ravel(), weights=values.ravel(), minlength=n * size)
+    return sums.reshape((n, size)).astype(np.float64, copy=False)    # integers if there are no lines
 
 
 #: The functions that are not in the main NumPy namespace under the same name.

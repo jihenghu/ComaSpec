@@ -289,12 +289,19 @@ def test_clean_populations_flags_a_cell_with_nothing_left_to_normalize():
 def test_a_replaced_method_of_an_instance_is_used(hdo):
     coma, molecule = hdo
     mechanism = MolecularCollision()
-    mechanism.deexcitation_coefficient = lambda molecule, line, *, temperature: 0.0 * temperature
-    assert not np.any(mechanism.evaluate(coma=coma, molecule=molecule, radiation_field=None))
+    mechanism.deexcitation_coefficient = (
+        lambda molecule, line, *, temperature: np.full(temperature.shape, 1.0e-15))
+    rates = mechanism.evaluate(coma=coma, molecule=molecule, radiation_field=None)
+    line = molecule.transitions[0]
+    assert np.allclose(rates[:, line.level_upper, line.level_lower],
+                       1.0e-15 * coma.collider("H2O"), rtol=1.0e-14)
 
 
-def test_a_mechanism_that_brings_its_own_tables_is_used(hdo):
-    class OwnTable(MolecularCollision):
+@pytest.mark.parametrize("cls, density", [
+    (MolecularCollision, lambda coma: coma.collider("H2O")),
+    (ElectronCollision, lambda coma: coma.electron_density)])
+def test_a_mechanism_that_brings_its_own_tables_is_used(cls, density, hdo):
+    class OwnTable(cls):
         def collision_dataset(self, molecule, line, *, partner):
             return SimpleNamespace(deexcitation_rate=lambda T: np.full(T.shape, 1.0e-15))
 
@@ -302,7 +309,7 @@ def test_a_mechanism_that_brings_its_own_tables_is_used(hdo):
     rates = OwnTable().evaluate(coma=coma, molecule=molecule, radiation_field=None)
     line = molecule.transitions[0]
     assert np.allclose(rates[:, line.level_upper, line.level_lower],
-                       1.0e-15 * coma.collider("H2O"), rtol=1.0e-14)
+                       1.0e-15 * density(coma), rtol=1.0e-14)
 
 
 @pytest.mark.parametrize("cls", [LocalEscapeProbabilitySolver, SphericalLambdaSolver])
@@ -346,3 +353,86 @@ def test_the_field_of_a_single_cell_can_be_written():
                      nlevel=molecule.nlevel, molecule=molecule, production_rate=1.0e27,
                      initializer=LTEInitializer())
     assert LocalEscapeProbabilitySolver().solve(coma, molecule).jBar_external.flags.writeable
+
+
+def rates_of(cls, hdo):
+    coma, molecule = hdo
+    return cls().evaluate(coma=coma, molecule=molecule, radiation_field=None)
+
+
+def test_a_replaced_born_dipole_coefficient_gets_one_line(hdo):
+    chosen = hdo[1].transitions[3]
+
+    class OneLineDoubled(ElectronCollision):
+        def born_dipole_coefficient(self, line, *, temperature):
+            k_ul = super().born_dipole_coefficient(line, temperature=temperature)
+            return 2.0 * k_ul if line is chosen else k_ul
+
+    ratio = np.ones((hdo[1].nlevel, hdo[1].nlevel))
+    ratio[chosen.level_lower, chosen.level_upper] = 2.0
+    ratio[chosen.level_upper, chosen.level_lower] = 2.0
+    assert np.allclose(rates_of(OneLineDoubled, hdo),
+                       ratio * rates_of(ElectronCollision, hdo), rtol=1.0e-14)
+
+
+def test_a_replaced_detailed_balance_gets_one_line(hdo):
+    chosen = hdo[1].transitions[3]
+
+    class NoExcitation(ElectronCollision):
+        def detailed_balance(self, rate_ul, *, line, temperature):
+            k_lu = super().detailed_balance(rate_ul, line=line, temperature=temperature)
+            return 0.0 * k_lu if line.name == chosen.name else k_lu
+
+    expected = rates_of(ElectronCollision, hdo)
+    assert np.all(expected[:, chosen.level_lower, chosen.level_upper] > 0.0)
+    expected[:, chosen.level_lower, chosen.level_upper] = 0.0
+    assert np.allclose(rates_of(NoExcitation, hdo), expected, rtol=1.0e-14)
+
+
+def test_a_built_in_mechanism_with_a_replaced_add_pair_raises(hdo):
+    class Doubled(SpontaneousEmission):
+        def add_pair(self, rates, line, *, rate_lu=0.0, rate_ul=0.0):
+            return super().add_pair(rates, line, rate_lu=2.0 * rate_lu, rate_ul=2.0 * rate_ul)
+
+    with pytest.raises(ValidationError, match="Doubled: add_pair is replaced but not used"):
+        rates_of(Doubled, hdo)
+
+
+def test_a_line_state_with_another_incident_field_in_each_cell_raises(hdo):
+    coma, molecule = hdo
+
+    class PerCell(LocalEscapeProbabilitySolver):
+        def line_state(self, coma, molecule, line):
+            state = super().line_state(coma, molecule, line)
+            return dataclasses.replace(state, J_ext=np.full(coma.ncell, state.J_ext))
+
+    with pytest.raises(ValidationError, match="PerCell: line_state must return one number"):
+        PerCell().solve(coma, molecule)
+
+
+def test_a_replaced_nucleus_correction_is_called_with_coma_and_molecule(hdo):
+    class Shifted(LocalEscapeProbabilitySolver):
+        def nucleus_correction(self, coma, molecule):
+            return np.full((coma.ncell, molecule.ntransition), 1.0e-15)
+
+    plain, shifted = (cls().solve(*hdo).jBar for cls in (LocalEscapeProbabilitySolver, Shifted))
+    assert np.allclose(shifted, plain + 1.0e-15, rtol=1.0e-12)
+
+
+def test_disort_uses_a_replaced_line_state(hdo):
+    pytest.importorskip("pydisort")
+    from ComaSpec.RTSolvers import SphericalDisortSolver
+
+    class Doubled(SphericalDisortSolver):
+        def line_state(self, coma, molecule, line):
+            state = super().line_state(coma, molecule, line)
+            return dataclasses.replace(state, K=2.0 * state.K, E=2.0 * state.E)
+
+    assert not np.allclose(Doubled().solve(*hdo).jBar, SphericalDisortSolver().solve(*hdo).jBar,
+                           rtol=1.0e-6, atol=0.0)
+
+
+def test_rates_without_lines_are_floating_point_zeros():
+    none = np.zeros(0, dtype=int)
+    P = Rates.pair_matrix(np.zeros((2, 0)), none, none, 3, NUMPY)
+    assert P.dtype == np.float64 and P.shape == (2, 3, 3) and not np.any(P)
