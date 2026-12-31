@@ -35,9 +35,10 @@ Planned:
 
 * **1.1 and 1.2**: the formulas move into pure functions (`ComaSpec/Kernels/`) that can
   run on NumPy or JAX. The user interface stays the same, and the results agree with
-  1.0.0 to about 1e-10. Version 1.1 will require Python 3.12.
+  1.0.0 to about 1e-10.
 * **2.0**: an optional JAX backend, gradients of the spectrum, and parameter retrieval
-  with emcee or PyMC; see [the planned interface](#planned-for-version-20-jax-gradients-and-retrieval).
+  with emcee or PyMC. The JAX and PyMC parts will need Python 3.12; the rest stays on
+  Python ≥ 3.9. See [the planned interface](#planned-for-version-20-jax-gradients-and-retrieval).
 
 ## Install (development)
 
@@ -247,7 +248,6 @@ ComaSpec/         the package
   Results/        MeanRadiationField, NonLTESolution, FormalSolution, Spectrum
   Kernels/        the formulas as pure functions, for NumPy or JAX (started; filled in 1.1 and 1.2)
   Utils/          Backend (the array functions kernels may call), constants, units, validation
-  Geometry/       placeholder, empty
   Tests/          Unit / Integration / Benchmarks, and the stored results of 1.0.0
   data/           LAMDA, PSG pumping and photodestruction-rate files
 examples/         tutorials, solver validation, paper reproductions

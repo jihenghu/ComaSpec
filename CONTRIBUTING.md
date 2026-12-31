@@ -28,7 +28,7 @@ pytest ComaSpec/Tests/Unit  # unit tests only
 pytest ComaSpec/Tests/Unit/test_photorates.py
 ```
 
-* CI runs Python 3.11. The package supports Python ≥ 3.9.
+* CI runs Python 3.9, 3.11 and 3.13. The package supports Python ≥ 3.9.
 * Tests run in parallel in CI, so a test must not depend on another one or on their order.
   Most of the time goes into the golden cases (`Integration/test_golden.py`). In parallel
   runs, set `OPENBLAS_NUM_THREADS=1` so that the processes do not compete for the cores.
