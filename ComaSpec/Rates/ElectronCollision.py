@@ -31,9 +31,9 @@ Either way the upward coefficient comes from detailed balance at `T_e`.
 from __future__ import annotations
 
 import numpy as np
-from scipy.special import k0e as scaled_bessel_k0
 
-from ..Utils.Constants import c, e, epsilon0, h, k_B, m_e
+from ..Kernels import Rates as kernels
+from ..Utils.Backend import NUMPY
 from .TransitionMechanism import TransitionMechanism
 
 #: Collision partner these rates describe (the `CollisionData.partner` label).
@@ -46,15 +46,14 @@ class ElectronCollision(TransitionMechanism):
     partner = PARTNER
 
     def evaluate(self, *, coma, molecule, radiation_field):
-        T_e = coma.electron_temperature   # props[ITEL] (ncell,)
-        n_e = coma.electron_density       # props[IELE] (ncell,)
-        rates = self.zero_rates(coma, molecule)
-        for line in molecule.transitions:
-            k_ul = self.deexcitation_coefficient(molecule, line, temperature=T_e)
-            C_ul = n_e * k_ul
-            C_lu = self.detailed_balance(C_ul, line=line, temperature=T_e)
-            self.add_pair(rates, line, rate_lu=C_lu, rate_ul=C_ul)
-        return rates
+        return self.collision_rates(coma.electron_density, molecule,
+                                    temperature=coma.electron_temperature)
+
+    def deexcitation_coefficients(self, molecule, lines, *, temperature):
+        """`k_ul (ncell, nline)` of all lines; `lines` is the `LineTable` of the molecule."""
+
+        k_ul = self.born_dipole_coefficient(lines, temperature=temperature[:, None])
+        return self.with_tables(k_ul, molecule, temperature=temperature)
 
     def deexcitation_coefficient(self, molecule, line, *, temperature):
         """`k_ul(T_e)` [m^3 s^-1]: tabulated where available, Born dipole otherwise."""
@@ -68,13 +67,7 @@ class ElectronCollision(TransitionMechanism):
         """Thermally averaged Born dipole `k_ul(T_e)` [m^3 s^-1] from `A_ul`."""
 
         T_e = np.asarray(temperature, dtype=np.float64)
-        speed = np.sqrt(8.0 * k_B * T_e / (np.pi * m_e))
-        sigma_e = (m_e * e**2 * c**3 * line.A_ul) / (
-            16.0 * np.pi**2 * epsilon0 * h**2 * line.nu_ul**4
-        )
-        a = h * line.nu_ul / (2.0 * k_B * T_e)
-        # k0e(a) = exp(a) K0(a): the exponential is cancelled analytically.
-        return 2.0 * speed * sigma_e * a * scaled_bessel_k0(a)
+        return kernels.born_dipole(line.A_ul, line.nu_ul, T_e, NUMPY)
 
 
 __all__ = ["PARTNER", "ElectronCollision"]

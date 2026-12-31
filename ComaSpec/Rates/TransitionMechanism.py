@@ -43,6 +43,7 @@ from abc import ABC, abstractmethod
 import numpy as np
 
 from ..Kernels import Rates as kernels
+from ..Spectroscopy.LineTable import LineTable
 from ..Utils.Backend import NUMPY
 from ..Utils.Validation import ValidationError, require_nonnegative
 
@@ -92,6 +93,64 @@ class TransitionMechanism(ABC):
         rates[:, line.level_upper, line.level_lower] += rate_ul
         return rates
 
+    @staticmethod
+    def downward(rate_ul, lines, molecule):
+        """Pair rates `P` of the rates `(ncell, nline)` from the upper to the lower levels.
+
+        `lines` is the `LineTable` of the molecule. The array form of `add_pair`.
+        """
+
+        return kernels.pair_matrix(rate_ul, lines.level_upper, lines.level_lower,
+                                   molecule.nlevel, NUMPY)
+
+    @staticmethod
+    def upward(rate_lu, lines, molecule):
+        """Pair rates `P` of the rates `(ncell, nline)` from the lower to the upper levels."""
+
+        return kernels.pair_matrix(rate_lu, lines.level_lower, lines.level_upper,
+                                   molecule.nlevel, NUMPY)
+
+    def collision_rates(self, density, molecule, *, temperature):
+        """Pair rates of a thermal collider: ``C_ul = n k_ul`` and its detailed balance.
+
+        `density` and `temperature` are those of the collider, `(ncell,)`. The class provides
+        `deexcitation_coefficients(molecule, lines, temperature=...)`. A subclass that replaces
+        only the coefficient of one line, `deexcitation_coefficient`, is asked line by line.
+        """
+
+        lines = LineTable.from_lines(molecule.transitions)
+        T = np.asarray(temperature, dtype=np.float64)
+        if self._replaces_only_the_single_line_coefficient():
+            k_ul = np.stack([
+                np.broadcast_to(self.deexcitation_coefficient(molecule, line, temperature=T), T.shape)
+                for line in molecule.transitions], axis=-1)
+        else:
+            k_ul = self.deexcitation_coefficients(molecule, lines, temperature=T)
+        C_ul = density[:, None] * k_ul
+        C_lu = self.detailed_balance(C_ul, line=lines, temperature=T[:, None])
+        return self.upward(C_lu, lines, molecule) + self.downward(C_ul, lines, molecule)
+
+    def _replaces_only_the_single_line_coefficient(self):
+        for cls in type(self).__mro__:
+            if "deexcitation_coefficients" in vars(cls):
+                return False
+            if "deexcitation_coefficient" in vars(cls):
+                return True
+        return False
+
+    def with_tables(self, k_ul, molecule, *, temperature):
+        """`k_ul (ncell, nline)`, with the tabulated coefficients where the molecule has them."""
+
+        if not any(data.partner == self.partner
+                   for data in getattr(molecule, "collision_datasets", ())):
+            return k_ul
+        k_ul = np.array(k_ul)
+        for t, line in enumerate(molecule.transitions):
+            data = self.collision_dataset(molecule, line, partner=self.partner)
+            if data is not None:
+                k_ul[:, t] = data.deexcitation_rate(temperature)
+        return k_ul
+
     def mean_intensity(self, radiation_field, *, coma, molecule):
         """Return the validated `jBar (ncell, ntransition)` of a radiation field.
 
@@ -122,7 +181,8 @@ class TransitionMechanism(ABC):
         ``k_lu = k_ul (g_upper/g_lower) exp(-(E_upper - E_lower)/(k_B T))``,
         applied to whichever form of the downward quantity is passed
         (coefficient or rate), so the reverse process is never tabulated
-        independently.
+        independently. `line` may also be a `LineTable`, with rates `(ncell, nline)`
+        and a temperature `(ncell, 1)`.
         """
 
         T = np.asarray(temperature, dtype=np.float64)

@@ -109,8 +109,8 @@ class SphericalDisortSolver(RTSolver):
         grid = SortedGrid(coma, order)
         tracer = self.tracer
 
-        states = [self.line_state(coma, molecule, line) for line in molecule.transitions]
-        inverted = np.stack([s.inverted for s in states], axis=-1)
+        states = self.line_states(coma, molecule)
+        inverted = states.inverted
         if np.any(inverted):
             cells = np.flatnonzero(np.any(inverted, axis=1))
             raise ValidationError(
@@ -118,10 +118,9 @@ class SphericalDisortSolver(RTSolver):
                 f"{' ...' if cells.size > 8 else ''}; a DISORT layer cannot emit without "
                 "opacity, so this cross-check does not support inversions"
             )
-        sigma = states[0].sigma_v[order]
-        K = np.stack([s.K[order] for s in states], axis=-1)
-        E = np.stack([s.E[order] for s in states], axis=-1)
-        J_ext = np.array([s.J_ext for s in states])
+        sigma = states.sigma_v[order, 0]
+        K, E = states.K[order], states.E[order]
+        J_ext = states.J_ext
         nu = np.array([line.nu_ul for line in molecule.transitions])
         # Planck-equivalent temperature of the line source function in every shell.
         with np.errstate(divide="ignore", invalid="ignore"):

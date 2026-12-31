@@ -12,6 +12,11 @@ itself is handled implicitly instead of through `jBar`.
 
 from __future__ import annotations
 
+import numpy as np
+
+from ..Kernels import Rates as kernels
+from ..Spectroscopy.LineTable import LineTable
+from ..Utils.Backend import NUMPY
 from .TransitionMechanism import TransitionMechanism
 
 
@@ -19,16 +24,13 @@ class SpontaneousEmission(TransitionMechanism):
     """Spontaneous radiative decay of every transition of the molecule."""
 
     def evaluate(self, *, coma, molecule, radiation_field):
-        rates = self.zero_rates(coma, molecule)
+        lines = LineTable.from_lines(molecule.transitions)
         lam = getattr(radiation_field, "ali_lambda_star", None)
-        for t, line in enumerate(molecule.transitions):
-            if lam is None:
-                self.add_pair(rates, line, rate_ul=line.A_ul)
-            else:
-                # accelerated Λ-iteration: the locally re-absorbed share is
-                # already removed from jBar (MeanRadiationField.accelerated)
-                self.add_pair(rates, line, rate_ul=line.A_ul * (1.0 - lam[:, t]))
-        return rates
+        if lam is None:
+            lam = np.zeros((coma.ncell, molecule.ntransition))
+        # Under accelerated Λ-iteration the locally re-absorbed share is already
+        # removed from jBar (MeanRadiationField.accelerated).
+        return self.downward(kernels.spontaneous_emission(lines.A_ul, lam, NUMPY), lines, molecule)
 
 
 __all__ = ["SpontaneousEmission"]

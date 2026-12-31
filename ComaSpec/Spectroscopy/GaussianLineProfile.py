@@ -12,7 +12,9 @@ from dataclasses import dataclass
 import numpy as np
 from scipy.special import erf
 
-from ..Utils.Constants import c, k_B
+from ..Kernels import LineOptics as kernels
+from ..Utils.Backend import NUMPY
+from ..Utils.Constants import c
 from ..Utils.Validation import ValidationError
 from .LineProfile import LineProfile
 
@@ -64,7 +66,7 @@ class GaussianLineProfile(LineProfile):
             sigma_v_turb,
             name="sigma_v_turb",
         )
-        return np.sqrt(k_B * T / mass + sigma_v_turb**2)
+        return kernels.doppler_width(T, mass, sigma_v_turb, NUMPY)
 
     @classmethod
     def sigma_nu(cls, *, nu_ul=None, T=None, mass=None, sigma_v_turb=0.0):

@@ -37,12 +37,14 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..Kernels import LineOptics as optics_kernels
 from ..Kernels import Radiation as kernels
 from ..Spectroscopy.GaussianLineProfile import GaussianLineProfile
 from ..Spectroscopy.LineOptics import LineOptics
+from ..Spectroscopy.LineTable import LineTable
 from ..Utils.Backend import NUMPY
 from ..Utils.Constants import c, h, k_B
-from ..Utils.Validation import ValidationError
+from ..Utils.Validation import ValidationError, require_nonnegative
 
 #: Cosmic microwave background temperature [K], the default incident field.
 T_CMB = 2.725
@@ -91,6 +93,12 @@ class RTSolver(ABC):
 
         return line_state(coma, molecule, line, background_temperature=self.background_temperature)
 
+    def line_states(self, coma, molecule):
+        """`LineStates` of every transition of the molecule."""
+
+        return line_states(coma, molecule, molecule.transitions,
+                           background_temperature=self.background_temperature)
+
     def __repr__(self) -> str:
         return f"{self.name}(background_temperature={self.background_temperature})"
 
@@ -106,26 +114,54 @@ class LineState:
     J_ext: float           #: incident intensity B_nu(T_bg) [W m^-2 sr^-1 Hz^-1]
 
 
+@dataclass(frozen=True)
+class LineStates:
+    """`LineState` of several lines at once: the line is the last axis."""
+
+    K: np.ndarray          #: `(ncell, nline)`
+    E: np.ndarray          #: `(ncell, nline)`
+    sigma_v: np.ndarray    #: `(ncell, nline)`; the thermal part is the same for every line
+    inverted: np.ndarray   #: bool `(ncell, nline)`
+    J_ext: np.ndarray      #: `(nline,)`
+
+
 # --- numerics shared by the population-coupling and formal solvers -------------
 
 
 def line_state(coma, molecule, line, *, background_temperature=T_CMB):
     """Per-cell `K`, `E`, Doppler width and inversion mask for one line."""
 
-    optics = LineOptics(coma=coma, molecule=molecule, line=line)
-    kappa = optics.opacity_coefficient()
-    inverted = kappa < 0.0
-    prefactor = h * c / (4.0 * np.pi)
-    turbulence = getattr(line.line_profile, "sigma_v_turb", 0.0) or 0.0
-    sigma_v = GaussianLineProfile.sigma_v(
-        T=coma.gas_temperature, mass=molecule.mass, sigma_v_turb=turbulence
-    )
+    states = line_states(coma, molecule, [line], background_temperature=background_temperature)
     return LineState(
-        K=np.where(inverted, 0.0, prefactor * kappa),
-        E=prefactor * line.A_ul * optics.n_upper,
-        sigma_v=np.ascontiguousarray(np.broadcast_to(sigma_v, (coma.ncell,)), dtype=np.float64),
+        K=states.K.ravel(),
+        E=states.E.ravel(),
+        sigma_v=states.sigma_v.ravel(),
+        inverted=states.inverted.ravel(),
+        J_ext=states.J_ext[0],
+    )
+
+
+def line_states(coma, molecule, lines, *, background_temperature=T_CMB):
+    """`K`, `E`, Doppler width and inversion mask of `lines` in every cell, as `LineStates`."""
+
+    table = LineTable.from_lines(lines)
+    levels = np.concatenate([table.level_lower, table.level_upper])
+    if getattr(molecule, "mass", None) is None or np.any(levels >= coma.nlevel):
+        for line in lines:                  # raises the error that names the line
+            LineOptics(coma=coma, molecule=molecule, line=line)
+    n_lower = require_nonnegative(coma.population[:, table.level_lower], name="n_lower")
+    n_upper = require_nonnegative(coma.population[:, table.level_upper], name="n_upper")
+    K, E, inverted = optics_kernels.opacity_and_emission(
+        n_lower, n_upper, table.A_ul, table.B_ul, table.B_lu, NUMPY)
+    turbulence = np.array([getattr(line.line_profile, "sigma_v_turb", 0.0) or 0.0 for line in lines])
+    sigma_v = GaussianLineProfile.sigma_v(
+        T=coma.gas_temperature[:, None], mass=molecule.mass, sigma_v_turb=turbulence)
+    return LineStates(
+        K=K,
+        E=E,
+        sigma_v=np.ascontiguousarray(np.broadcast_to(sigma_v, K.shape), dtype=np.float64),
         inverted=inverted,
-        J_ext=planck(line.nu_ul, background_temperature),
+        J_ext=planck(table.nu_ul, background_temperature),
     )
 
 
@@ -181,25 +217,21 @@ def source_function(coma, molecule):
     by one, so no 0/0 or inf is ever formed, even in the branch that is dropped.
     """
 
-    shape = (coma.ncell, molecule.ntransition)
-    S = np.zeros(shape)
-    defined = np.zeros(shape, dtype=bool)
-    for t, line in enumerate(molecule.transitions):
-        # S does not depend on the incident field, so the default background
-        # temperature of `line_state` is as good as the RT solver's own.
-        state = line_state(coma, molecule, line)
-        # `line_state` already zeroes K where the populations are inverted;
-        # the kernel excludes the inversion explicitly all the same.
-        S[:, t], defined[:, t] = kernels.source_function(state.K, state.E, state.inverted, NUMPY)
-    return S, defined
+    # S does not depend on the incident field, so the default background temperature of
+    # `line_states` is as good as the RT solver's own. K is already zero where the populations
+    # are inverted; the kernel excludes the inversion explicitly all the same.
+    states = line_states(coma, molecule, molecule.transitions)
+    return kernels.source_function(states.K, states.E, states.inverted, NUMPY)
 
 
 __all__ = [
     "LineState",
+    "LineStates",
     "RTSolver",
     "T_CMB",
     "escape_beta",
     "line_state",
+    "line_states",
     "planck",
     "radiation_temperature",
     "source_function",

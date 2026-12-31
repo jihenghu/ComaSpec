@@ -64,6 +64,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..Kernels import LineOptics as kernels
+from ..Utils.Backend import NUMPY
 from ..Utils.Constants import h, k_B
 from ..Utils.Indices import ITEMP, IVEL
 from ..Utils.Validation import ValidationError, require_nonnegative
@@ -210,7 +212,8 @@ class LineOptics:
         Negative values encode population inversion and are returned as computed.
         """
 
-        kappa = self.n_lower * self.line.B_lu - self.n_upper * self.line.B_ul
+        kappa = kernels.opacity_coefficient(
+            self.n_lower, self.n_upper, self.line.B_ul, self.line.B_lu, NUMPY)
         return np.ascontiguousarray(kappa, dtype=np.float64)
 
     def opacity_scale(self):

@@ -10,6 +10,7 @@ without the other breaks radiative detailed balance in the rate matrix.
 
 from __future__ import annotations
 
+from ..Spectroscopy.LineTable import LineTable
 from .TransitionMechanism import TransitionMechanism
 
 
@@ -18,10 +19,8 @@ class RadiativeAbsorption(TransitionMechanism):
 
     def evaluate(self, *, coma, molecule, radiation_field):
         jBar = self.mean_intensity(radiation_field, coma=coma, molecule=molecule)
-        rates = self.zero_rates(coma, molecule)
-        for t, line in enumerate(molecule.transitions):
-            self.add_pair(rates, line, rate_lu=line.B_lu * jBar[:, t])
-        return rates
+        lines = LineTable.from_lines(molecule.transitions)
+        return self.upward(lines.B_lu * jBar, lines, molecule)
 
 
 __all__ = ["RadiativeAbsorption"]

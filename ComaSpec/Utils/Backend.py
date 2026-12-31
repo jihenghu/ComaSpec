@@ -56,10 +56,15 @@ NAMES = (
     "pi",
     # elementwise
     "abs", "exp", "expm1", "isfinite", "log", "log1p", "maximum", "minimum", "sqrt", "where",
+    # linear interpolation in a table, held at the end points: interp(x, x_table, y_table)
+    "interp",
     # reductions, scans and products
     "all", "any", "cumsum", "einsum", "sum",
     # building and gathering
-    "concatenate", "gradient", "stack", "take", "take_along_axis",
+    "concatenate", "eye", "gradient", "stack", "take", "take_along_axis",
+    # add_at(values, index, size): add column k of `values (n, k)` into column index[k] of an
+    # array `(n, size)` of zeros; the replacement for ``out[:, index] += values``
+    "add_at",
     # linear algebra: the right-hand side of `solve` is always (..., n, k); NumPy 1 and 2 read
     # (..., n) differently
     "solve",
@@ -99,11 +104,20 @@ class Backend:
         return f"Backend({self.name!r})"
 
 
-_SCIPY = {"solve": np.linalg.solve, "erf": special.erf, "i0e": special.i0e,
-          "k0e": special.k0e, "ndtr": special.ndtr}
+def _add_at(values, index, size):
+    n = values.shape[0]
+    cells = np.arange(n)[:, None] * size + index
+    return np.bincount(cells.ravel(), weights=values.ravel(),
+                       minlength=n * size).reshape((n, size))
+
+
+#: The functions that are not in the main NumPy namespace under the same name.
+_SPECIAL = {"add_at": _add_at,
+            "solve": np.linalg.solve, "erf": special.erf, "i0e": special.i0e,
+            "k0e": special.k0e, "ndtr": special.ndtr}
 
 #: NumPy and SciPy, the backend of every ComaSpec object.
-NUMPY = Backend("numpy", {name: _SCIPY[name] if name in _SCIPY else getattr(np, name)
+NUMPY = Backend("numpy", {name: _SPECIAL[name] if name in _SPECIAL else getattr(np, name)
                           for name in NAMES})
 
 

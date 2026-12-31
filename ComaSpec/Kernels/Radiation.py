@@ -10,7 +10,7 @@ def planck(nu, T, xp):
 
     Also zero for ``h nu > 600 k_B T``, where the Wien tail is below 1e-260 of the
     prefactor and the exponential or its derivative could overflow. The cut is made for
-    float64. A NaN frequency gives NaN.
+    float64. For ``T > 0``, a NaN frequency gives NaN.
     """
 
     warm = T > 0.0

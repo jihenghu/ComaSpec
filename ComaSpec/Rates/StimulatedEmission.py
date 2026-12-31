@@ -10,6 +10,7 @@ field switches this process off by itself.
 
 from __future__ import annotations
 
+from ..Spectroscopy.LineTable import LineTable
 from .TransitionMechanism import TransitionMechanism
 
 
@@ -18,10 +19,8 @@ class StimulatedEmission(TransitionMechanism):
 
     def evaluate(self, *, coma, molecule, radiation_field):
         jBar = self.mean_intensity(radiation_field, coma=coma, molecule=molecule)
-        rates = self.zero_rates(coma, molecule)
-        for t, line in enumerate(molecule.transitions):
-            self.add_pair(rates, line, rate_ul=line.B_ul * jBar[:, t])
-        return rates
+        lines = LineTable.from_lines(molecule.transitions)
+        return self.downward(lines.B_ul * jBar, lines, molecule)
 
 
 __all__ = ["StimulatedEmission"]

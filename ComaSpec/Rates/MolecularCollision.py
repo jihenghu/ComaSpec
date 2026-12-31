@@ -37,7 +37,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..Utils.Constants import k_B
+from ..Kernels import Rates as kernels
+from ..Utils.Backend import NUMPY
 from .TransitionMechanism import TransitionMechanism
 
 #: Collision partner these rates describe (the `CollisionData.partner` label).
@@ -50,15 +51,14 @@ class MolecularCollision(TransitionMechanism):
     partner = PARTNER
 
     def evaluate(self, *, coma, molecule, radiation_field):
-        T_gas = coma.gas_temperature      # props[ITEMP] (ncell,)
-        n_gas = coma.collider(self.partner)   # total H2O (ncell,)
-        rates = self.zero_rates(coma, molecule)
-        for line in molecule.transitions:
-            k_ul = self.deexcitation_coefficient(molecule, line, temperature=T_gas)
-            C_ul = n_gas * k_ul
-            C_lu = self.detailed_balance(C_ul, line=line, temperature=T_gas)
-            self.add_pair(rates, line, rate_lu=C_lu, rate_ul=C_ul)
-        return rates
+        return self.collision_rates(coma.collider(self.partner), molecule,
+                                    temperature=coma.gas_temperature)
+
+    def deexcitation_coefficients(self, molecule, lines, *, temperature):
+        """`k_ul (ncell, nline)` of all lines; `lines` is the `LineTable` of the molecule."""
+
+        speed = self.thermal_speed(molecule, temperature=temperature)
+        return self.with_tables(speed[:, None] * lines.sigma_ul, molecule, temperature=temperature)
 
     def deexcitation_coefficient(self, molecule, line, *, temperature):
         """`k_ul(T_g)` [m^3 s^-1]: tabulated where available, kinetic otherwise."""
@@ -71,8 +71,8 @@ class MolecularCollision(TransitionMechanism):
     def thermal_speed(self, molecule, *, temperature):
         """Mean relative speed ``sqrt(8 k_B T / (pi mu))`` [m s^-1]."""
 
-        return np.sqrt(8.0 * k_B * np.asarray(temperature, dtype=np.float64)
-                       / (np.pi * molecule.reduced_mass))
+        T = np.asarray(temperature, dtype=np.float64)
+        return kernels.mean_relative_speed(T, molecule.reduced_mass, NUMPY)
 
 
 __all__ = ["PARTNER", "MolecularCollision"]
