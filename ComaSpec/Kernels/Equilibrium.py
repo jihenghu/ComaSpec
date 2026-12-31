@@ -36,8 +36,9 @@ def solve_populations(M, rhs, xp):
 def clean_populations(populations, n_tot, tolerance, xp):
     """Set round-off negatives to zero and restore ``sum_i n_i = n_tot``: `(n, valid)`.
 
-    `valid` has one value per cell, false where a density is below ``-tolerance n_tot``: too
-    negative for round-off. Cells without molecules are set to zero.
+    `valid` has one value per cell, false where a density is below ``-tolerance n_tot``, too
+    negative for round-off, or where nothing is left to normalize. Cells without molecules are
+    set to zero.
     """
 
     valid = xp.all(populations >= -tolerance * n_tot[:, None], axis=1)
@@ -45,6 +46,7 @@ def clean_populations(populations, n_tot, tolerance, xp):
     n = xp.where(active[:, None], xp.maximum(populations, 0.0), 0.0)
     total = xp.sum(n, axis=1)
     filled = active & (total > 0.0)
+    valid = valid & (filled | ~active)
     scale = xp.where(filled, n_tot / xp.where(filled, total, 1.0), 1.0)
     return n * scale[:, None], valid
 

@@ -3,6 +3,8 @@
 Rates of lines have the shape `(ncell, nline)`, or anything that broadcasts to it: quantities
 of a cell enter as `(ncell, 1)`, constants of a line as `(nline,)`. Pair rates are
 `P (ncell, nlevel, nlevel)`, with ``P[c, i, j]`` the rate ``i -> j`` in cell `c`.
+
+All of them assume ``T > 0``. Only `detailed_balance` reports where that does not hold.
 """
 
 from __future__ import annotations
@@ -25,7 +27,8 @@ def detailed_balance(rate_ul, g_ratio, delta_E, T, xp):
 def pair_matrix(rates, level_from, level_to, nlevel, xp):
     """Pair rates `P` from the rates `(ncell, nline)` of lines that go `level_from -> level_to`.
 
-    Lines that share a pair of levels are added.
+    Lines that share a pair of levels are added. The level indices must lie in ``[0, nlevel)``:
+    others would end up in a wrong pair, so the caller checks them.
     """
 
     P = xp.add_at(rates, level_from * nlevel + level_to, nlevel * nlevel)

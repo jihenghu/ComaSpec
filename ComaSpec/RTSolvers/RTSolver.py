@@ -41,9 +41,9 @@ from ..Kernels import LineOptics as optics_kernels
 from ..Kernels import Radiation as kernels
 from ..Spectroscopy.GaussianLineProfile import GaussianLineProfile
 from ..Spectroscopy.LineOptics import LineOptics
-from ..Spectroscopy.LineTable import LineTable
 from ..Utils.Backend import NUMPY
 from ..Utils.Constants import c, h, k_B
+from ..Utils.LineTable import LineTable, only_single_line_method_replaced
 from ..Utils.Validation import ValidationError, require_nonnegative
 
 #: Cosmic microwave background temperature [K], the default incident field.
@@ -94,8 +94,16 @@ class RTSolver(ABC):
         return line_state(coma, molecule, line, background_temperature=self.background_temperature)
 
     def line_states(self, coma, molecule):
-        """`LineStates` of every transition of the molecule."""
+        """`LineStates` of every transition of the molecule; `solve` uses this.
 
+        A subclass that replaces only `line_state` is asked line by line.
+        """
+
+        if only_single_line_method_replaced(self, "line_state", "line_states"):
+            states = [self.line_state(coma, molecule, line) for line in molecule.transitions]
+            columns = {name: np.stack([getattr(state, name) for state in states], axis=-1)
+                       for name in LineStates.__dataclass_fields__}
+            return LineStates(**columns)
         return line_states(coma, molecule, molecule.transitions,
                            background_temperature=self.background_temperature)
 
@@ -144,11 +152,15 @@ def line_state(coma, molecule, line, *, background_temperature=T_CMB):
 def line_states(coma, molecule, lines, *, background_temperature=T_CMB):
     """`K`, `E`, Doppler width and inversion mask of `lines` in every cell, as `LineStates`."""
 
-    table = LineTable.from_lines(lines)
-    levels = np.concatenate([table.level_lower, table.level_upper])
-    if getattr(molecule, "mass", None) is None or np.any(levels >= coma.nlevel):
-        for line in lines:                  # raises the error that names the line
-            LineOptics(coma=coma, molecule=molecule, line=line)
+    try:
+        table = LineTable.from_lines(lines)
+        levels = np.concatenate([table.level_lower, table.level_upper])
+        usable = molecule.mass is not None and not np.any(levels >= coma.nlevel)
+    except AttributeError:
+        _check_lines(coma, molecule, lines)
+        raise
+    if not usable:
+        _check_lines(coma, molecule, lines)
     n_lower = require_nonnegative(coma.population[:, table.level_lower], name="n_lower")
     n_upper = require_nonnegative(coma.population[:, table.level_upper], name="n_upper")
     K, E, inverted = optics_kernels.opacity_and_emission(
@@ -163,6 +175,13 @@ def line_states(coma, molecule, lines, *, background_temperature=T_CMB):
         inverted=inverted,
         J_ext=planck(table.nu_ul, background_temperature),
     )
+
+
+def _check_lines(coma, molecule, lines):
+    """Raise the `ValidationError` that names what is missing or out of range, if any."""
+
+    for line in lines:
+        LineOptics(coma=coma, molecule=molecule, line=line)
 
 
 def planck(nu, temperature):

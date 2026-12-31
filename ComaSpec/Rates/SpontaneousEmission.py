@@ -15,8 +15,8 @@ from __future__ import annotations
 import numpy as np
 
 from ..Kernels import Rates as kernels
-from ..Spectroscopy.LineTable import LineTable
 from ..Utils.Backend import NUMPY
+from ..Utils.LineTable import LineTable
 from .TransitionMechanism import TransitionMechanism
 
 

@@ -10,7 +10,7 @@ field switches this process off by itself.
 
 from __future__ import annotations
 
-from ..Spectroscopy.LineTable import LineTable
+from ..Utils.LineTable import LineTable
 from .TransitionMechanism import TransitionMechanism
 
 

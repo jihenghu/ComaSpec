@@ -43,8 +43,8 @@ from abc import ABC, abstractmethod
 import numpy as np
 
 from ..Kernels import Rates as kernels
-from ..Spectroscopy.LineTable import LineTable
 from ..Utils.Backend import NUMPY
+from ..Utils.LineTable import LineTable, only_single_line_method_replaced
 from ..Utils.Validation import ValidationError, require_nonnegative
 
 
@@ -86,7 +86,8 @@ class TransitionMechanism(ABC):
 
         Both rates are scalars or `(ncell,)` arrays in s^-1. Accumulating rather
         than assigning lets several transitions share a level pair and lets one
-        mechanism contribute to every transition of the molecule.
+        mechanism contribute to every transition of the molecule. For mechanisms that go
+        line by line; the built-in ones use `downward` and `upward` and do not call this.
         """
 
         rates[:, line.level_lower, line.level_upper] += rate_lu
@@ -100,6 +101,7 @@ class TransitionMechanism(ABC):
         `lines` is the `LineTable` of the molecule. The array form of `add_pair`.
         """
 
+        TransitionMechanism._check_levels(lines, molecule)
         return kernels.pair_matrix(rate_ul, lines.level_upper, lines.level_lower,
                                    molecule.nlevel, NUMPY)
 
@@ -107,8 +109,16 @@ class TransitionMechanism(ABC):
     def upward(rate_lu, lines, molecule):
         """Pair rates `P` of the rates `(ncell, nline)` from the lower to the upper levels."""
 
+        TransitionMechanism._check_levels(lines, molecule)
         return kernels.pair_matrix(rate_lu, lines.level_lower, lines.level_upper,
                                    molecule.nlevel, NUMPY)
+
+    @staticmethod
+    def _check_levels(lines, molecule):
+        levels = np.concatenate([lines.level_lower, lines.level_upper])
+        if np.any((levels < 0) | (levels >= molecule.nlevel)):
+            raise ValidationError(
+                f"a line of {molecule.name} has a level outside [0, {molecule.nlevel})")
 
     def collision_rates(self, density, molecule, *, temperature):
         """Pair rates of a thermal collider: ``C_ul = n k_ul`` and its detailed balance.
@@ -120,30 +130,20 @@ class TransitionMechanism(ABC):
 
         lines = LineTable.from_lines(molecule.transitions)
         T = np.asarray(temperature, dtype=np.float64)
-        if self._replaces_only_the_single_line_coefficient():
-            k_ul = np.stack([
-                np.broadcast_to(self.deexcitation_coefficient(molecule, line, temperature=T), T.shape)
-                for line in molecule.transitions], axis=-1)
+        if only_single_line_method_replaced(
+                self, "deexcitation_coefficient", "deexcitation_coefficients"):
+            k_ul = np.empty((T.size, molecule.ntransition))
+            for t, line in enumerate(molecule.transitions):
+                k_ul[:, t] = self.deexcitation_coefficient(molecule, line, temperature=T)
         else:
             k_ul = self.deexcitation_coefficients(molecule, lines, temperature=T)
         C_ul = density[:, None] * k_ul
         C_lu = self.detailed_balance(C_ul, line=lines, temperature=T[:, None])
         return self.upward(C_lu, lines, molecule) + self.downward(C_ul, lines, molecule)
 
-    def _replaces_only_the_single_line_coefficient(self):
-        for cls in type(self).__mro__:
-            if "deexcitation_coefficients" in vars(cls):
-                return False
-            if "deexcitation_coefficient" in vars(cls):
-                return True
-        return False
-
     def with_tables(self, k_ul, molecule, *, temperature):
         """`k_ul (ncell, nline)`, with the tabulated coefficients where the molecule has them."""
 
-        if not any(data.partner == self.partner
-                   for data in getattr(molecule, "collision_datasets", ())):
-            return k_ul
         k_ul = np.array(k_ul)
         for t, line in enumerate(molecule.transitions):
             data = self.collision_dataset(molecule, line, partner=self.partner)

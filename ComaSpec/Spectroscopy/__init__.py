@@ -16,7 +16,7 @@ from .Hitran import Hitran
 from .Lamda import Lamda
 from .LineOptics import LineOptics, LineOpticsResult, SourceFunction
 from .LineProfile import LineProfile
-from .LineTable import LineTable
+from ..Utils.LineTable import LineTable
 from .MolecularLine import MolecularLine
 from .MolecularData import Water
 from .Photorates import PhotoBranch, PhotorateTable, Photorates

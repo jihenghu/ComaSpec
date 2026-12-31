@@ -6,7 +6,7 @@ from ..Utils.Constants import c, h, k_B
 
 
 def doppler_width(T, mass, sigma_v_turb, xp):
-    """``sigma_v = sqrt(k_B T/m + sigma_v_turb^2)`` [m s^-1], the standard deviation."""
+    """``sigma_v = sqrt(k_B T/m + sigma_v_turb^2)`` [m s^-1], the standard deviation; ``T >= 0``."""
 
     return xp.sqrt(k_B * T / mass + sigma_v_turb**2)
 

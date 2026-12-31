@@ -143,14 +143,14 @@ class LocalEscapeProbabilitySolver(RTSolver):
             trapped = (trapped_per_tau(tau) * emission_measure) @ self.mu_weights
             jBar[:, t] = trapped + escape[:, t] * states.J_ext[t]
 
-        nucleus_term = self.nucleus_correction(coma, molecule, states)
+        nucleus_term = self.nucleus_correction(coma, molecule)
         if nucleus_term is not None:
             # Only a nucleus colder than the background could push this below zero.
             jBar = np.maximum(jBar + nucleus_term, 0.0)
 
         return MeanRadiationField(
             jBar,
-            jBar_external=np.broadcast_to(states.J_ext, shape),
+            jBar_external=np.tile(states.J_ext, (coma.ncell, 1)),
             escape_probability=escape,
             lambda_star=lambda_star,
             inverted=states.inverted,
@@ -159,17 +159,14 @@ class LocalEscapeProbabilitySolver(RTSolver):
                       "background_temperature": self.background_temperature},
         )
 
-    def nucleus_correction(self, coma, molecule, states=None):
-        """``ΔjBar (ncell, ntransition)`` from a radiative nucleus, or `None`.
-
-        `states` are the `line_states` of the molecule, if the caller has them already.
-        """
+    def nucleus_correction(self, coma, molecule):
+        """``ΔjBar (ncell, ntransition)`` from a radiative nucleus, or `None`."""
 
         if getattr(coma, "nucleus", None) is None or not coma.nucleus.radiative:
             return None
         order = coma.inner_to_outer_indices()
         grid = SortedGrid(coma, order)
-        states = self.line_states(coma, molecule) if states is None else states
+        states = self.line_states(coma, molecule)
         sigma = states.sigma_v[order, 0]
         K, E = states.K[order], states.E[order]
         nucleus = NucleusBoundary.from_coma(coma, molecule, self.tracer, grid, sigma, K, E)

@@ -39,4 +39,21 @@ class LineTable:
         return cls(**columns)
 
 
-__all__ = ["LineTable"]
+def only_single_line_method_replaced(obj, single, many):
+    """Whether `obj` brings its own method `single` (one line) but not its own `many` (all lines).
+
+    Calculations use the method for all lines. A user class that replaces only the one for a
+    single line is then asked line by line, so that its version is never skipped silently.
+    """
+
+    if single in vars(obj) or many in vars(obj):
+        return many not in vars(obj)
+    for cls in type(obj).__mro__:
+        if many in vars(cls):
+            return False
+        if single in vars(cls):
+            return True
+    return False
+
+
+__all__ = ["LineTable", "only_single_line_method_replaced"]

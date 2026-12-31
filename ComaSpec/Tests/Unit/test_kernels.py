@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import copy
+import dataclasses
 import pickle
 import subprocess
 import sys
@@ -18,6 +19,7 @@ from ComaSpec.Core import make_coma
 from ComaSpec.Kernels import Equilibrium, LineOptics, Radiation, Rates
 from ComaSpec.Populations.PopulationInitializer import LTEInitializer
 from ComaSpec.Rates import ElectronCollision, MolecularCollision, SpontaneousEmission
+from ComaSpec.RTSolvers import LocalEscapeProbabilitySolver, SphericalLambdaSolver
 from ComaSpec.RTSolvers.RTSolver import line_state, line_states, planck
 from ComaSpec.Spectroscopy import LineTable
 from ComaSpec.Spectroscopy.Lamda import Lamda
@@ -61,6 +63,14 @@ def test_importing_comaspec_loads_no_other_array_library():
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
                          cwd=Path(__file__).resolve().parents[3])
     assert out.stdout.strip() == "[]"
+
+
+@pytest.mark.parametrize("package", sorted(
+    path.parent.name for path in KERNELS.parent.glob("*/__init__.py") if path.parent.name != "Tests"))
+def test_each_package_can_be_imported_first(package):
+    # in a new process: an import cycle shows only when nothing else was imported before
+    subprocess.run([sys.executable, "-c", f"import ComaSpec.{package}"], check=True,
+                   cwd=Path(__file__).resolve().parents[3])
 
 
 # --- rules for the source of a kernel ----------------------------------------------
@@ -268,3 +278,71 @@ def test_clean_populations_flags_the_cell_and_keeps_empty_cells_at_zero():
             n, np.array([10.0, 10.0, 0.0]), 1.0e-10, NUMPY)
     assert valid.tolist() == [True, False, True]
     assert cleaned[0].tolist() == [10.0, 0.0] and cleaned[2].tolist() == [0.0, 0.0]
+
+
+def test_clean_populations_flags_a_cell_with_nothing_left_to_normalize():
+    _, valid = Equilibrium.clean_populations(
+        np.array([[-1.0e-12, 0.0]]), np.array([1.0]), 1.0e-10, NUMPY)
+    assert valid.tolist() == [False]
+
+
+def test_a_replaced_method_of_an_instance_is_used(hdo):
+    coma, molecule = hdo
+    mechanism = MolecularCollision()
+    mechanism.deexcitation_coefficient = lambda molecule, line, *, temperature: 0.0 * temperature
+    assert not np.any(mechanism.evaluate(coma=coma, molecule=molecule, radiation_field=None))
+
+
+def test_a_mechanism_that_brings_its_own_tables_is_used(hdo):
+    class OwnTable(MolecularCollision):
+        def collision_dataset(self, molecule, line, *, partner):
+            return SimpleNamespace(deexcitation_rate=lambda T: np.full(T.shape, 1.0e-15))
+
+    coma, molecule = hdo
+    rates = OwnTable().evaluate(coma=coma, molecule=molecule, radiation_field=None)
+    line = molecule.transitions[0]
+    assert np.allclose(rates[:, line.level_upper, line.level_lower],
+                       1.0e-15 * coma.collider("H2O"), rtol=1.0e-14)
+
+
+@pytest.mark.parametrize("cls", [LocalEscapeProbabilitySolver, SphericalLambdaSolver])
+def test_a_solver_that_replaces_the_state_of_one_line_is_used(cls, hdo):
+    def double(states):
+        return dataclasses.replace(states, K=2.0 * states.K, E=2.0 * states.E)
+
+    class OneLine(cls):
+        def line_state(self, coma, molecule, line):
+            return double(super().line_state(coma, molecule, line))
+
+    class AllLines(cls):
+        def line_states(self, coma, molecule):
+            return double(super().line_states(coma, molecule))
+
+    plain, one, every = (solver().solve(*hdo).jBar for solver in (cls, OneLine, AllLines))
+    assert np.array_equal(one, every) and not np.array_equal(one, plain)
+
+
+def test_a_level_out_of_range_raises_instead_of_filling_a_wrong_pair(hdo):
+    coma, molecule = hdo
+    lines = dataclasses.replace(LineTable.from_lines(molecule.transitions),
+                                level_upper=np.full(molecule.ntransition, molecule.nlevel))
+    with pytest.raises(ValidationError, match="has a level outside"):
+        SpontaneousEmission().upward(np.ones((coma.ncell, molecule.ntransition)), lines, molecule)
+
+
+def test_line_state_names_what_is_missing(hdo):
+    coma, molecule = hdo
+    with pytest.raises(ValidationError, match="line is required"):
+        line_state(coma, molecule, None)
+    with pytest.raises(ValidationError, match="coma is required"):
+        line_state(None, molecule, molecule.transitions[0])
+    with pytest.raises(ValidationError, match="line is missing required field.*A_ul"):
+        line_state(coma, molecule, SimpleNamespace(nu_ul=1.0))
+
+
+def test_the_field_of_a_single_cell_can_be_written():
+    molecule = Lamda.read_molecule("hdo.dat")
+    coma = make_coma(ncell=1, r_nucleus=2.0e3, r_outer=1.0e8, heliocentric_distance=1.4,
+                     nlevel=molecule.nlevel, molecule=molecule, production_rate=1.0e27,
+                     initializer=LTEInitializer())
+    assert LocalEscapeProbabilitySolver().solve(coma, molecule).jBar_external.flags.writeable

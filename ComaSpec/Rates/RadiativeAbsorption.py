@@ -10,7 +10,7 @@ without the other breaks radiative detailed balance in the rate matrix.
 
 from __future__ import annotations
 
-from ..Spectroscopy.LineTable import LineTable
+from ..Utils.LineTable import LineTable
 from .TransitionMechanism import TransitionMechanism
 
 

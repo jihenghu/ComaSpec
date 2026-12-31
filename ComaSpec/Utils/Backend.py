@@ -31,7 +31,9 @@ Rules for kernels
    for the whole stack of matrices, while JAX returns values that are not finite for that
    matrix only. The kernel does not handle this; it says in its docstring that it calls
    `solve`, and the caller catches `LinAlgError` and also checks that the result is finite.
-4. Array functions only through `xp`, constants from `Utils.Constants`.
+4. Array functions only through `xp`, constants from `Utils.Constants`. Array methods that
+   NumPy and JAX share (`reshape`, `swapaxes`, `min`) are allowed. Indices given to `add_at`
+   must be in range: the libraries treat others differently, so the caller checks them.
 5. A masked expression must not form 0/0 or inf in the branch it drops: first replace the
    input there by a safe value, then select with `where`. A plain `where` gives the right
    value but a NaN derivative in JAX. Such a kernel raises no floating-point warnings either.
