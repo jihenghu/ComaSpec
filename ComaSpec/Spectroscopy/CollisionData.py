@@ -4,7 +4,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..Utils.Constants import k_B
+from ..Kernels import Rates as kernels
+from ..Utils.Backend import NUMPY
 from ..Utils.Validation import ValidationError, as_float64_c
 
 
@@ -47,14 +48,15 @@ class CollisionData:
         T = np.asarray(temperature, dtype=np.float64)
         if not np.all(np.isfinite(T)) or np.any(T <= 0.0):
             raise ValidationError("temperature must be finite and positive")
-        return np.interp(T, self.temperatures, self.k_ul)
+        return kernels.tabulated_coefficient(T, self.temperatures, self.k_ul, NUMPY)
 
     def excitation_rate(self, temperature, line):
         """Detailed-balance excitation coefficient for a matching line."""
         k_ul = self.deexcitation_rate(temperature)
         T = np.asarray(temperature, dtype=np.float64)
         delta_E = line.E_upper - line.E_lower
-        return k_ul * (line.g_upper / line.g_lower) * np.exp(-delta_E / (k_B * T))
+        k_lu, _ = kernels.detailed_balance(k_ul, line.g_upper / line.g_lower, delta_E, T, NUMPY)
+        return k_lu
 
 
 __all__ = ["CollisionData"]

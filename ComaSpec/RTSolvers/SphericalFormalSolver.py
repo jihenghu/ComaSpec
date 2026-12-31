@@ -30,7 +30,7 @@ from __future__ import annotations
 import numpy as np
 
 from .FormalRTSolver import FormalRTSolver
-from .RTSolver import T_CMB, line_state, planck
+from .RTSolver import T_CMB, line_states, planck
 from .ShellRays import ShellRayTracer, SortedGrid
 
 
@@ -53,11 +53,9 @@ class SphericalFormalSolver(FormalRTSolver):
         order = coma.inner_to_outer_indices()
         grid = SortedGrid(coma, order)
         rays = self.tracer.observer_rays(grid, impact_parameter, distance)
-        states = [line_state(coma, molecule, line, background_temperature=self.background_temperature)
-                  for line in lines]
-        sigma = states[0].sigma_v[order]                   # velocity space: line-independent
-        K = [s.K[order] for s in states]
-        E = [s.E[order] for s in states]
+        states = line_states(coma, molecule, lines, background_temperature=self.background_temperature)
+        sigma = states.sigma_v[order, 0]                   # velocity space: line-independent
+        K, E = states.K[order].T, states.E[order].T        # (nline, ncell)
 
         boundary = self.boundary_intensity(coma, rays["hits"], nu)     # (nray, nnu)
         intensity = boundary.copy()

@@ -34,7 +34,9 @@ from __future__ import annotations
 
 import numpy as np
 
+from ..Kernels import Equilibrium as kernels
 from ..Rates.RateMatrixBuilder import RateMatrixBuilder
+from ..Utils.Backend import NUMPY
 from ..Utils.Validation import ValidationError
 
 
@@ -75,7 +77,7 @@ class StatisticalEquilibriumSolver:
 
         system = self.build(coma, molecule, radiation_field)
         try:
-            populations = np.linalg.solve(system.matrix, system.rhs[..., None])[..., 0]
+            populations = kernels.solve_populations(system.matrix, system.rhs, NUMPY)
         except np.linalg.LinAlgError:
             raise self._singular_error(system) from None
         if not np.all(np.isfinite(populations)):
@@ -132,9 +134,9 @@ class StatisticalEquilibriumSolver:
         """Clip round-off negatives and restore each cell's `n_tot` exactly."""
 
         n_tot = coma.total_density
-        active = coma.population_solve_mask
-        floor = -self.negative_tolerance * n_tot[:, None]
-        bad = np.flatnonzero(np.any(populations < floor, axis=1))
+        cleaned, valid = kernels.clean_populations(
+            populations, n_tot, self.negative_tolerance, NUMPY)
+        bad = np.flatnonzero(~valid)
         if bad.size:
             cell = bad[0]
             raise ValidationError(
@@ -144,12 +146,7 @@ class StatisticalEquilibriumSolver:
                 f"(model: {', '.join(self.builder.mechanism_names)})"
             )
 
-        populations = np.clip(populations, 0.0, None)
-        populations[~active] = 0.0
-        sums = populations.sum(axis=1)
-        scale = np.ones_like(sums)
-        scale[active] = n_tot[active] / sums[active]
-        return np.ascontiguousarray(populations * scale[:, None], dtype=np.float64)
+        return np.ascontiguousarray(cleaned, dtype=np.float64)
 
     def _singular_error(self, system):
         cells = [

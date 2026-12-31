@@ -37,6 +37,8 @@ from dataclasses import dataclass
 
 import numpy as np
 
+from ..Kernels import Equilibrium as kernels
+from ..Utils.Backend import NUMPY
 from ..Utils.Validation import ValidationError
 from .TransitionMechanism import TransitionMechanism
 
@@ -134,34 +136,17 @@ class RateMatrixBuilder:
         rates = self.pair_rates(
             coma=coma, molecule=molecule, radiation_field=radiation_field
         )
-        ncell, nlevel, _ = rates.shape
-        row = self._normalization_row(normalization_level, nlevel)
+        row = self._normalization_row(normalization_level, molecule.nlevel)
         production, destruction = self.source_sink(coma=coma, molecule=molecule)
-
-        # M[c, i, j] = P[c, j, i]: the rate into i from j. The diagonal is the
-        # total rate out of i, plus any photochemical destruction of level i.
-        matrix = np.ascontiguousarray(np.transpose(rates, (0, 2, 1)))
-        diagonal = np.arange(nlevel)
-        matrix[:, diagonal, diagonal] = -rates.sum(axis=2) - destruction
-
-        # Production is a constant term, so it moves to the right-hand side.
-        rhs = -production
-
-        matrix[:, row, :] = 1.0
-        rhs[:, row] = coma.total_density
-
-        active = coma.population_solve_mask
-        if not np.all(active):
-            empty = ~active
-            matrix[empty] = np.eye(nlevel, dtype=np.float64)
-            rhs[empty] = 0.0
+        matrix, rhs = kernels.equilibrium_system(
+            rates, production, destruction, coma.total_density, row, NUMPY)
 
         return RateSystem(
-            matrix=matrix,
+            matrix=np.ascontiguousarray(matrix),
             rhs=np.ascontiguousarray(rhs, dtype=np.float64),
             pair_rates=rates,
             normalization_level=row,
-            active=np.ascontiguousarray(active),
+            active=np.ascontiguousarray(coma.population_solve_mask),
         )
 
     def _normalization_row(self, normalization_level, nlevel):

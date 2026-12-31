@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import copy
+import dataclasses
 import pickle
 import subprocess
 import sys
@@ -14,9 +15,14 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from ComaSpec.Kernels import Radiation, Rates
-from ComaSpec.Rates import SpontaneousEmission
-from ComaSpec.RTSolvers.RTSolver import planck
+from ComaSpec.Core import make_coma
+from ComaSpec.Kernels import Equilibrium, LineOptics, Radiation, Rates
+from ComaSpec.Populations.PopulationInitializer import LTEInitializer
+from ComaSpec.Rates import ElectronCollision, MolecularCollision, SpontaneousEmission
+from ComaSpec.RTSolvers import LocalEscapeProbabilitySolver, SphericalLambdaSolver
+from ComaSpec.RTSolvers.RTSolver import line_state, line_states, planck
+from ComaSpec.Spectroscopy import LineTable
+from ComaSpec.Spectroscopy.Lamda import Lamda
 from ComaSpec.Utils.Backend import NAMES, NUMPY, Backend
 from ComaSpec.Utils.Constants import h, k_B
 from ComaSpec.Utils.Validation import ValidationError
@@ -57,6 +63,14 @@ def test_importing_comaspec_loads_no_other_array_library():
     out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True, check=True,
                          cwd=Path(__file__).resolve().parents[3])
     assert out.stdout.strip() == "[]"
+
+
+@pytest.mark.parametrize("package", sorted(
+    path.parent.name for path in KERNELS.parent.glob("*/__init__.py") if path.parent.name != "Tests"))
+def test_each_package_can_be_imported_first(package):
+    # in a new process: an import cycle shows only when nothing else was imported before
+    subprocess.run([sys.executable, "-c", f"import ComaSpec.{package}"], check=True,
+                   cwd=Path(__file__).resolve().parents[3])
 
 
 # --- rules for the source of a kernel ----------------------------------------------
@@ -176,3 +190,159 @@ def test_an_invalid_temperature_raises_only_the_validation_error(delta_E):
     line = SimpleNamespace(g_upper=3.0, g_lower=1.0, E_upper=delta_E, E_lower=0.0)
     with np.errstate(all="raise"), pytest.raises(ValidationError, match="collider temperature"):
         SpontaneousEmission().detailed_balance(2.0, line=line, temperature=np.array([200.0, 0.0]))
+
+
+# --- many lines at once ------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def hdo():
+    molecule = Lamda.read_molecule("hdo.dat", collision_cross_section=5.0e-18)
+    coma = make_coma(ncell=6, r_nucleus=2.0e3, r_outer=1.0e8, heliocentric_distance=1.4,
+                     nlevel=molecule.nlevel, molecule=molecule, production_rate=1.0e27,
+                     initializer=LTEInitializer())
+    return coma, molecule
+
+
+def test_add_at_adds_lines_that_share_a_pair_of_levels():
+    values = np.array([[1.0, 2.0, 4.0], [10.0, 20.0, 40.0]])
+    assert NUMPY.add_at(values, np.array([1, 3, 1]), 4).tolist() == [[0, 5, 0, 2], [0, 50, 0, 20]]
+    P = Rates.pair_matrix(values, np.array([0, 1, 0]), np.array([1, 0, 1]), 2, NUMPY)
+    assert P.tolist() == [[[0, 5], [2, 0]], [[0, 50], [20, 0]]]
+
+
+def test_line_table_has_the_constants_of_the_lines(hdo):
+    lines = hdo[1].transitions
+    table = LineTable.from_lines(lines)
+    for name in LineTable.__dataclass_fields__:
+        assert getattr(table, name).tolist() == [getattr(line, name) for line in lines]
+
+
+def test_line_states_are_the_states_of_the_single_lines(hdo):
+    coma, molecule = hdo
+    states = line_states(coma, molecule, molecule.transitions)
+    assert states.K.shape == (coma.ncell, molecule.ntransition)
+    for t, line in enumerate(molecule.transitions):
+        single = line_state(coma, molecule, line)
+        for name in ("K", "E", "sigma_v", "inverted"):
+            assert np.array_equal(getattr(states, name)[:, t], getattr(single, name))
+        assert states.J_ext[t] == single.J_ext
+
+
+def test_line_states_take_the_turbulence_of_each_line():
+    T = np.array([10.0, 40.0])
+    lines = [SimpleNamespace(nu_ul=5.0e11, A_ul=1.0, B_ul=1.0, B_lu=1.0, g_lower=1.0, g_upper=1.0,
+                             E_lower=0.0, E_upper=1.0, sigma_ul=0.0, level_lower=0, level_upper=1,
+                             line_profile=SimpleNamespace(sigma_v_turb=turbulence))
+             for turbulence in (None, 50.0)]
+    coma = SimpleNamespace(ncell=2, nlevel=2, population=np.ones((2, 2)), gas_temperature=T)
+    sigma = line_states(coma, SimpleNamespace(mass=3.0e-26), lines).sigma_v
+    thermal = k_B * T / 3.0e-26
+    expected = np.sqrt(np.stack([thermal, thermal + 50.0**2], axis=-1))
+    assert np.allclose(sigma, expected, rtol=1.0e-15)
+
+
+def test_an_inverted_line_has_no_opacity_but_emits():
+    K, E, inverted = LineOptics.opacity_and_emission(
+        np.array([[1.0, 1.0]]), np.array([[0.5, 2.0]]), 1.0, 1.0, 1.0, NUMPY)
+    assert inverted.tolist() == [[False, True]]
+    assert K[0, 0] > 0.0 and K[0, 1] == 0.0 and np.all(E > 0.0)
+
+
+@pytest.mark.parametrize("cls", [ElectronCollision, MolecularCollision])
+def test_a_mechanism_that_replaces_the_coefficient_of_one_line_is_used(cls, hdo):
+    class Doubled(cls):
+        def deexcitation_coefficient(self, molecule, line, *, temperature):
+            return 2.0 * super().deexcitation_coefficient(molecule, line, temperature=temperature)
+
+    coma, molecule = hdo
+    rates = [m.evaluate(coma=coma, molecule=molecule, radiation_field=None)
+             for m in (cls(), Doubled())]
+    assert np.allclose(rates[1], 2.0 * rates[0], rtol=1.0e-14)
+
+
+def test_boltzmann_is_finite_in_a_cold_cell_and_ignores_the_energy_zero():
+    T, g, E = np.array([1.0e-3, 50.0]), np.array([1.0, 3.0]), np.array([0.0, 20.0 * k_B])
+    with np.errstate(all="raise", under="ignore"):
+        x = Rates.boltzmann(T, g, E, NUMPY)
+        shifted = Rates.boltzmann(T, g, E + 1.0e-20, NUMPY)
+    assert x[0].tolist() == [1.0, 0.0]
+    assert np.allclose(x, shifted, rtol=1.0e-12)
+    assert np.allclose(x.sum(axis=1), 1.0, rtol=1.0e-15)
+
+
+def test_clean_populations_flags_the_cell_and_keeps_empty_cells_at_zero():
+    n = np.array([[11.0, -1.0e-12], [11.0, -1.0], [0.0, 0.0]])
+    with np.errstate(all="raise"):
+        cleaned, valid = Equilibrium.clean_populations(
+            n, np.array([10.0, 10.0, 0.0]), 1.0e-10, NUMPY)
+    assert valid.tolist() == [True, False, True]
+    assert cleaned[0].tolist() == [10.0, 0.0] and cleaned[2].tolist() == [0.0, 0.0]
+
+
+def test_clean_populations_flags_a_cell_with_nothing_left_to_normalize():
+    _, valid = Equilibrium.clean_populations(
+        np.array([[-1.0e-12, 0.0]]), np.array([1.0]), 1.0e-10, NUMPY)
+    assert valid.tolist() == [False]
+
+
+def test_a_replaced_method_of_an_instance_is_used(hdo):
+    coma, molecule = hdo
+    mechanism = MolecularCollision()
+    mechanism.deexcitation_coefficient = lambda molecule, line, *, temperature: 0.0 * temperature
+    assert not np.any(mechanism.evaluate(coma=coma, molecule=molecule, radiation_field=None))
+
+
+def test_a_mechanism_that_brings_its_own_tables_is_used(hdo):
+    class OwnTable(MolecularCollision):
+        def collision_dataset(self, molecule, line, *, partner):
+            return SimpleNamespace(deexcitation_rate=lambda T: np.full(T.shape, 1.0e-15))
+
+    coma, molecule = hdo
+    rates = OwnTable().evaluate(coma=coma, molecule=molecule, radiation_field=None)
+    line = molecule.transitions[0]
+    assert np.allclose(rates[:, line.level_upper, line.level_lower],
+                       1.0e-15 * coma.collider("H2O"), rtol=1.0e-14)
+
+
+@pytest.mark.parametrize("cls", [LocalEscapeProbabilitySolver, SphericalLambdaSolver])
+def test_a_solver_that_replaces_the_state_of_one_line_is_used(cls, hdo):
+    def double(states):
+        return dataclasses.replace(states, K=2.0 * states.K, E=2.0 * states.E)
+
+    class OneLine(cls):
+        def line_state(self, coma, molecule, line):
+            return double(super().line_state(coma, molecule, line))
+
+    class AllLines(cls):
+        def line_states(self, coma, molecule):
+            return double(super().line_states(coma, molecule))
+
+    plain, one, every = (solver().solve(*hdo).jBar for solver in (cls, OneLine, AllLines))
+    assert np.array_equal(one, every) and not np.array_equal(one, plain)
+
+
+def test_a_level_out_of_range_raises_instead_of_filling_a_wrong_pair(hdo):
+    coma, molecule = hdo
+    lines = dataclasses.replace(LineTable.from_lines(molecule.transitions),
+                                level_upper=np.full(molecule.ntransition, molecule.nlevel))
+    with pytest.raises(ValidationError, match="has a level outside"):
+        SpontaneousEmission().upward(np.ones((coma.ncell, molecule.ntransition)), lines, molecule)
+
+
+def test_line_state_names_what_is_missing(hdo):
+    coma, molecule = hdo
+    with pytest.raises(ValidationError, match="line is required"):
+        line_state(coma, molecule, None)
+    with pytest.raises(ValidationError, match="coma is required"):
+        line_state(None, molecule, molecule.transitions[0])
+    with pytest.raises(ValidationError, match="line is missing required field.*A_ul"):
+        line_state(coma, molecule, SimpleNamespace(nu_ul=1.0))
+
+
+def test_the_field_of_a_single_cell_can_be_written():
+    molecule = Lamda.read_molecule("hdo.dat")
+    coma = make_coma(ncell=1, r_nucleus=2.0e3, r_outer=1.0e8, heliocentric_distance=1.4,
+                     nlevel=molecule.nlevel, molecule=molecule, production_rate=1.0e27,
+                     initializer=LTEInitializer())
+    assert LocalEscapeProbabilitySolver().solve(coma, molecule).jBar_external.flags.writeable

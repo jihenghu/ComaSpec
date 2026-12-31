@@ -128,13 +128,11 @@ class LocalEscapeProbabilitySolver(RTSolver):
         jBar = np.empty(shape)
         escape = np.empty(shape)
         lambda_star = np.empty(shape)
-        J_ext = np.empty(shape)
-        inverted = np.zeros(shape, dtype=bool)
+        states = self.line_states(coma, molecule)
 
-        for t, line in enumerate(molecule.transitions):
-            state = self.line_state(coma, molecule, line)
-            tau = state.K[:, None] / gradient                   # tau_S(mu)
-            emission_measure = state.E[:, None] / gradient      # tau_S(mu) S
+        for t in range(molecule.ntransition):
+            tau = states.K[:, t, None] / gradient                   # tau_S(mu)
+            emission_measure = states.E[:, t, None] / gradient      # tau_S(mu) S
             beta = escape_beta(tau)
             escape[:, t] = beta @ self.mu_weights
             # Λ* = <1 - beta>, formed as <(1 - beta)/tau · tau> like the trapped
@@ -143,9 +141,7 @@ class LocalEscapeProbabilitySolver(RTSolver):
             # the trapped part of jBar by more than round-off.
             lambda_star[:, t] = (trapped_per_tau(tau) * tau) @ self.mu_weights
             trapped = (trapped_per_tau(tau) * emission_measure) @ self.mu_weights
-            jBar[:, t] = trapped + escape[:, t] * state.J_ext
-            J_ext[:, t] = state.J_ext
-            inverted[:, t] = state.inverted
+            jBar[:, t] = trapped + escape[:, t] * states.J_ext[t]
 
         nucleus_term = self.nucleus_correction(coma, molecule)
         if nucleus_term is not None:
@@ -154,10 +150,10 @@ class LocalEscapeProbabilitySolver(RTSolver):
 
         return MeanRadiationField(
             jBar,
-            jBar_external=J_ext,
+            jBar_external=np.tile(states.J_ext, (coma.ncell, 1)),
             escape_probability=escape,
             lambda_star=lambda_star,
-            inverted=inverted,
+            inverted=states.inverted,
             metadata={"solver": self.name, "n_mu": self.n_mu,
                       "nucleus_term": nucleus_term,
                       "background_temperature": self.background_temperature},
@@ -170,10 +166,9 @@ class LocalEscapeProbabilitySolver(RTSolver):
             return None
         order = coma.inner_to_outer_indices()
         grid = SortedGrid(coma, order)
-        states = [self.line_state(coma, molecule, line) for line in molecule.transitions]
-        sigma = states[0].sigma_v[order]
-        K = np.stack([s.K[order] for s in states], axis=-1)
-        E = np.stack([s.E[order] for s in states], axis=-1)
+        states = self.line_states(coma, molecule)
+        sigma = states.sigma_v[order, 0]
+        K, E = states.K[order], states.E[order]
         nucleus = NucleusBoundary.from_coma(coma, molecule, self.tracer, grid, sigma, K, E)
 
         correction = np.zeros((coma.ncell, molecule.ntransition))
@@ -181,10 +176,10 @@ class LocalEscapeProbabilitySolver(RTSolver):
             rays = self.tracer.rays(grid, k, nucleus_only=True)
             y = self.tracer.receiving_nodes(grid, sigma, rays, k)
             D, shell = self.tracer.profile_path(grid, sigma, rays, y)
-            for t, state in enumerate(states):
+            for t, J_ext in enumerate(states.J_ext):
                 transmitted = np.exp(-np.sum(K[shell, t][..., None] * D, axis=1))
-                external, reflected, _ = nucleus.intensity(y, t, state.J_ext)
-                excess = external + reflected - state.J_ext
+                external, reflected, _ = nucleus.intensity(y, t, J_ext)
+                excess = external + reflected - J_ext
                 correction[k, t] = np.sum(rays["weight"][:, None] * transmitted * excess
                                           @ self.tracer.w_freq)
         inverse = np.empty_like(order)

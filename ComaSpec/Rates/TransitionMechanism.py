@@ -44,6 +44,7 @@ import numpy as np
 
 from ..Kernels import Rates as kernels
 from ..Utils.Backend import NUMPY
+from ..Utils.LineTable import LineTable, only_single_line_method_replaced
 from ..Utils.Validation import ValidationError, require_nonnegative
 
 
@@ -85,12 +86,70 @@ class TransitionMechanism(ABC):
 
         Both rates are scalars or `(ncell,)` arrays in s^-1. Accumulating rather
         than assigning lets several transitions share a level pair and lets one
-        mechanism contribute to every transition of the molecule.
+        mechanism contribute to every transition of the molecule. For mechanisms that go
+        line by line; the built-in ones use `downward` and `upward` and do not call this.
         """
 
         rates[:, line.level_lower, line.level_upper] += rate_lu
         rates[:, line.level_upper, line.level_lower] += rate_ul
         return rates
+
+    @staticmethod
+    def downward(rate_ul, lines, molecule):
+        """Pair rates `P` of the rates `(ncell, nline)` from the upper to the lower levels.
+
+        `lines` is the `LineTable` of the molecule. The array form of `add_pair`.
+        """
+
+        TransitionMechanism._check_levels(lines, molecule)
+        return kernels.pair_matrix(rate_ul, lines.level_upper, lines.level_lower,
+                                   molecule.nlevel, NUMPY)
+
+    @staticmethod
+    def upward(rate_lu, lines, molecule):
+        """Pair rates `P` of the rates `(ncell, nline)` from the lower to the upper levels."""
+
+        TransitionMechanism._check_levels(lines, molecule)
+        return kernels.pair_matrix(rate_lu, lines.level_lower, lines.level_upper,
+                                   molecule.nlevel, NUMPY)
+
+    @staticmethod
+    def _check_levels(lines, molecule):
+        levels = np.concatenate([lines.level_lower, lines.level_upper])
+        if np.any((levels < 0) | (levels >= molecule.nlevel)):
+            raise ValidationError(
+                f"a line of {molecule.name} has a level outside [0, {molecule.nlevel})")
+
+    def collision_rates(self, density, molecule, *, temperature):
+        """Pair rates of a thermal collider: ``C_ul = n k_ul`` and its detailed balance.
+
+        `density` and `temperature` are those of the collider, `(ncell,)`. The class provides
+        `deexcitation_coefficients(molecule, lines, temperature=...)`. A subclass that replaces
+        only the coefficient of one line, `deexcitation_coefficient`, is asked line by line.
+        """
+
+        lines = LineTable.from_lines(molecule.transitions)
+        T = np.asarray(temperature, dtype=np.float64)
+        if only_single_line_method_replaced(
+                self, "deexcitation_coefficient", "deexcitation_coefficients"):
+            k_ul = np.empty((T.size, molecule.ntransition))
+            for t, line in enumerate(molecule.transitions):
+                k_ul[:, t] = self.deexcitation_coefficient(molecule, line, temperature=T)
+        else:
+            k_ul = self.deexcitation_coefficients(molecule, lines, temperature=T)
+        C_ul = density[:, None] * k_ul
+        C_lu = self.detailed_balance(C_ul, line=lines, temperature=T[:, None])
+        return self.upward(C_lu, lines, molecule) + self.downward(C_ul, lines, molecule)
+
+    def with_tables(self, k_ul, molecule, *, temperature):
+        """`k_ul (ncell, nline)`, with the tabulated coefficients where the molecule has them."""
+
+        k_ul = np.array(k_ul)
+        for t, line in enumerate(molecule.transitions):
+            data = self.collision_dataset(molecule, line, partner=self.partner)
+            if data is not None:
+                k_ul[:, t] = data.deexcitation_rate(temperature)
+        return k_ul
 
     def mean_intensity(self, radiation_field, *, coma, molecule):
         """Return the validated `jBar (ncell, ntransition)` of a radiation field.
@@ -122,7 +181,8 @@ class TransitionMechanism(ABC):
         ``k_lu = k_ul (g_upper/g_lower) exp(-(E_upper - E_lower)/(k_B T))``,
         applied to whichever form of the downward quantity is passed
         (coefficient or rate), so the reverse process is never tabulated
-        independently.
+        independently. `line` may also be a `LineTable`, with rates `(ncell, nline)`
+        and a temperature `(ncell, 1)`.
         """
 
         T = np.asarray(temperature, dtype=np.float64)

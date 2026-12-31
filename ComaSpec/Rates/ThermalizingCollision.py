@@ -27,7 +27,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..Utils.Constants import k_B
+from ..Kernels import Rates as kernels
+from ..Utils.Backend import NUMPY
 from ..Utils.Validation import ValidationError
 from .TransitionMechanism import TransitionMechanism
 
@@ -47,12 +48,7 @@ class ThermalizingCollision(TransitionMechanism):
                 f"{self.name}: molecule {molecule.name!r} has no collision_cross_section [m^2]")
         C = self.collision_rate(coma=coma, molecule=molecule)                 # (ncell,)
         x_lte = self.boltzmann(molecule, temperature=coma.gas_temperature)   # (ncell, nlevel)
-        shape = (coma.ncell, molecule.nlevel, molecule.nlevel)
-        rates = np.ascontiguousarray(                             # rates[c, i, j] = C x_j
-            np.broadcast_to(C[:, None, None] * x_lte[:, None, :], shape))
-        idx = np.arange(molecule.nlevel)
-        rates[:, idx, idx] = 0.0
-        return rates
+        return kernels.thermalizing(C, x_lte, NUMPY)                         # rates[c, i, j] = C x_j
 
     def collision_rate(self, *, coma, molecule):
         """Total collision rate `C = n_H2O <v> sigma` per cell [s^-1]."""
@@ -65,17 +61,15 @@ class ThermalizingCollision(TransitionMechanism):
     def thermal_speed(molecule, *, temperature):
         """Mean relative speed ``sqrt(8 k_B T / (pi mu))`` [m s^-1]."""
 
-        return np.sqrt(8.0 * k_B * np.asarray(temperature, dtype=np.float64)
-                       / (np.pi * molecule.reduced_mass))
+        T = np.asarray(temperature, dtype=np.float64)
+        return kernels.mean_relative_speed(T, molecule.reduced_mass, NUMPY)
 
     @staticmethod
     def boltzmann(molecule, *, temperature):
         """`x^LTE (ncell, nlevel)` at each cell's temperature, normalized per cell."""
 
-        T = np.asarray(temperature, dtype=np.float64)[:, None]
-        E = molecule.energies - molecule.energies.min()
-        weights = molecule.degeneracies[None, :] * np.exp(-E[None, :] / (k_B * T))
-        return weights / weights.sum(axis=1, keepdims=True)
+        T = np.asarray(temperature, dtype=np.float64)
+        return kernels.boltzmann(T, molecule.degeneracies, molecule.energies, NUMPY)
 
 
 __all__ = ["PARTNER", "ThermalizingCollision"]

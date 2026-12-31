@@ -122,11 +122,10 @@ class SphericalLambdaSolver(RTSolver):
         grid = SortedGrid(coma, order)
         tracer = self.tracer
 
-        states = [self.line_state(coma, molecule, line) for line in molecule.transitions]
-        sigma = states[0].sigma_v[order]                # velocity-space width: line-independent
-        K = np.stack([s.K[order] for s in states], axis=-1)        # (ncell, ntrans)
-        E = np.stack([s.E[order] for s in states], axis=-1)
-        J_ext = np.array([s.J_ext for s in states])
+        states = self.line_states(coma, molecule)
+        sigma = states.sigma_v[order, 0]                # velocity-space width: line-independent
+        K, E = states.K[order], states.E[order]         # (ncell, ntrans)
+        J_ext = states.J_ext
         nucleus = NucleusBoundary.from_coma(coma, molecule, tracer, grid, sigma, K, E)
 
         jBar = np.zeros((ncell, ntrans))
@@ -176,7 +175,7 @@ class SphericalLambdaSolver(RTSolver):
             escape_probability=escape,
             lambda_star=np.einsum("iit->it", lam),
             lambda_operator=lam,
-            inverted=np.stack([s.inverted for s in states], axis=-1),
+            inverted=states.inverted,
             metadata={"solver": self.name, "n_mu": self.n_mu,
                       "n_mu_nucleus": self.n_mu_nucleus, "n_freq": self.n_freq,
                       "n_sub": self.n_sub,
