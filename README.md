@@ -1,4 +1,4 @@
-# ComaSpec — A Differentiable Non-LTE Spectral Model for Cometary Atmospheres and Planetary Plume
+# ComaSpec — A Non-LTE Spectral Model for Cometary Atmospheres and Planetary Plume, Differentiable from Version 2.0 (Planned)
 
 A modular radiative transfer simulator for cometary atmospheres and planetary
 plume, with extensible solvers and high-performance computing.
@@ -139,13 +139,14 @@ a fair comparison uses the error against a tightly converged run, as in
 
 ## Planned for version 2.0: JAX, gradients and retrieval
 
-**None of the code in this section works yet.** It shows the agreed interface; names may
+**None of the code in this section works yet.** It shows the planned interface; names may
 still change. The quickstart above stays valid.
 
-A `SpectrumForwardModel` turns parameters into a spectrum. It takes a recipe for the coma
+A `SpectrumForwardModel` will turn parameters into a spectrum. It will take a recipe for the coma
 instead of a finished coma, and a list of free parameters:
 
 ```python
+# planned for 2.0: does not run yet
 recipe = ComaRecipe(...)                       # the arguments of make_coma
 parameters = ParameterSpec([
     Parameter("log10_Q", target="coma.production_rate", scale="log10", bounds=(25, 29)),
@@ -164,9 +165,10 @@ coma = model.build_coma(theta)                 # the profiles, for plots
 info = model.solve(theta)                      # populations, iterations, residual, status
 ```
 
-Retrieval with emcee needs no gradient and runs on either backend:
+Retrieval with emcee will need no gradient and run on either backend:
 
 ```python
+# planned for 2.0: does not run yet
 def log_prob(thetas):
     flux, status = model.predict_batch(thetas, return_status=True)
     logp = np.full(len(thetas), -np.inf)
@@ -177,16 +179,17 @@ def log_prob(thetas):
 sampler = emcee.EnsembleSampler(nwalker, nparam, log_prob, vectorize=True)
 ```
 
-Retrieval with PyMC 6 uses the gradient, so it needs `backend="jax"`:
+Retrieval with PyMC 6 will use the gradient, so it will need `backend="jax"`:
 
 ```python
+# planned for 2.0: does not run yet
 with build_pymc_model(model, data=data, noise="window", priors="uniform"):
     idata = pm.sample(nuts_sampler="numpyro")
 ```
 
-* The `NonLTESolver` given to the model is read as settings; its `solve()` is not called.
-* 64-bit mode in JAX is switched on by the user. For several processes, set
-  `JAX_ENABLE_X64=1` before Python starts.
+* The `NonLTESolver` given to the model will be read as settings; its `solve()` will not be called.
+* JAX will have to be in 64-bit mode, which the user switches on; otherwise the model will
+  raise an error. For several processes, set `JAX_ENABLE_X64=1` before Python starts.
 * In version 2.0 only Local EP will have a gradient. The spherical Λ solver will work for
   forward runs and emcee, not for PyMC's gradient-based samplers.
 
@@ -259,8 +262,8 @@ ComaSpec/
   Retrieval/      likelihoods, diagnostics, emcee helper, build_pymc_model
 ```
 
-The classes and the planned model stand side by side on the same kernels, so each formula
-is written once:
+The classes and the planned model will stand side by side on the same kernels, so that each
+formula is written once:
 
 ```
 NonLTESolver.solve(), SphericalFormalSolver.solve()     SpectrumForwardModel.predict()

@@ -16,22 +16,31 @@ ComaSpec always pass `NUMPY`. Forgetting `xp` is a `TypeError`.
 Rules for kernels
 -----------------
 
-1. No in-place writes (``a[i] = x``, ``a += x`` on an argument, ``out=``): use `where`,
-   concatenation and whole-array expressions.
+1. No in-place writes (``a[i] = x``, ``out=``, and ``a += x``, even on a local array): use
+   `where`, concatenation and whole-array expressions.
 2. No loops, branches or array shapes that depend on data values, and no boolean-mask
-   indexing. Ragged data are padded by the caller.
-3. No exceptions. A kernel whose input can be invalid also returns a boolean `valid`, and the
-   caller decides: an object raises the `ValidationError`, compiled code turns it into a status.
+   indexing. Ragged data are padded by the caller. A loop over a fixed count, such as the
+   lines of a molecule, is allowed. An iteration to convergence is not: the kernel is one
+   step, for example one Λ-iteration update with its residual, and the loop, the stopping
+   test and the gradient through them belong to the caller.
+3. No exceptions. A kernel whose input can be invalid also returns a boolean mask `valid`, one
+   value per cell (or per entry of the input that can fail), not reduced to a single flag, so
+   that an error can name the cells. The caller decides: an object raises the
+   `ValidationError`, compiled code turns the mask into a status.
+   `solve` is the exception to know about: for a singular matrix NumPy raises `LinAlgError`
+   for the whole stack of matrices, while JAX returns values that are not finite for that
+   matrix only. The kernel does not handle this; it says in its docstring that it calls
+   `solve`, and the caller catches `LinAlgError` and also checks that the result is finite.
 4. Array functions only through `xp`, constants from `Utils.Constants`.
 5. A masked expression must not form 0/0 or inf in the branch it drops: first replace the
    input there by a safe value, then select with `where`. A plain `where` gives the right
    value but a NaN derivative in JAX. Such a kernel raises no floating-point warnings either.
 6. Arrays and numbers in, arrays out: no `Coma`, `Molecule` or line objects. A kernel is written
-   for one set of parameters; JAX adds the batch axis with `vmap`, so `valid` is one per set.
+   for one set of parameters; JAX adds the batch axis with `vmap`.
 
 `Tests/Unit/test_kernels.py` checks rules 1, 3 and 4 in the source of every kernel, as far as
 the syntax shows them; rules 2, 5 and 6 are for the review. Arguments are `float64` arrays or
-scalars: the caller converts them.
+scalars, and masks are boolean arrays: the caller converts them.
 """
 
 from __future__ import annotations

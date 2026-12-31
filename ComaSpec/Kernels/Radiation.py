@@ -9,12 +9,13 @@ def planck(nu, T, xp):
     """``B_nu(T) = (2 h nu^3/c^2) / (e^{h nu/(k_B T)} - 1)``; zero at ``T = 0``.
 
     Also zero for ``h nu > 600 k_B T``, where the Wien tail is below 1e-260 of the
-    prefactor and the exponential or its derivative could overflow.
+    prefactor and the exponential or its derivative could overflow. The cut is made for
+    float64. A NaN frequency gives NaN.
     """
 
     warm = T > 0.0
     x = h * nu / (k_B * xp.where(warm, T, 1.0))
-    shines = warm & (x <= 600.0)
+    shines = warm & ~(x > 600.0)   # not `x <= 600`, which would turn NaN into 0
     return xp.where(shines, (2.0 * h * nu**3 / c**2) / xp.expm1(xp.where(shines, x, 1.0)), 0.0)
 
 

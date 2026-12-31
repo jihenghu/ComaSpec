@@ -7,6 +7,7 @@ import copy
 import pickle
 import subprocess
 import sys
+import warnings
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -142,13 +143,21 @@ def test_the_public_planck_keeps_scalars():
     assert planck(5.57e11, np.array([50.0])).shape == (1,)
 
 
+def test_planck_keeps_a_nan_frequency_and_is_silent_for_an_infinite_temperature():
+    B = Radiation.planck(np.array([np.nan, 5.57e11]), np.array([50.0, 50.0]), NUMPY)
+    assert np.isnan(B[0]) and B[1] > 0.0
+    with warnings.catch_warnings():
+        warnings.simplefilter("error")
+        assert planck(5.57e11, np.inf) == np.inf
+
+
 @pytest.mark.parametrize("T, valid", [(50.0, True), (0.0, False), (-1.0, False),
                                       (np.nan, False), (np.inf, False)])
 def test_detailed_balance_flags_the_temperature_and_the_object_raises(T, valid):
     temperature = np.array([20.0, T])
     with np.errstate(all="raise"):
         k_lu, flag = Rates.detailed_balance(2.0, 3.0, 20.0 * k_B, temperature, NUMPY)
-    assert bool(flag) is valid
+    assert flag.tolist() == [True, valid]   # one value per temperature, not one for all
     assert k_lu[0] == pytest.approx(6.0 * np.exp(-1.0), rel=1.0e-14)
     line = SimpleNamespace(g_upper=3.0, g_lower=1.0, E_upper=20.0 * k_B, E_lower=0.0)
     mechanism = SpontaneousEmission()
@@ -159,3 +168,11 @@ def test_detailed_balance_flags_the_temperature_and_the_object_raises(T, valid):
         with pytest.raises(ValidationError, match="SpontaneousEmission: collider temperature must "
                                                   "be finite and positive"):
             mechanism.detailed_balance(2.0, line=line, temperature=temperature)
+
+
+@pytest.mark.parametrize("delta_E", [2.0e-20, -2.0e-19])
+def test_an_invalid_temperature_raises_only_the_validation_error(delta_E):
+    # at 1 K these exponentials would underflow and overflow
+    line = SimpleNamespace(g_upper=3.0, g_lower=1.0, E_upper=delta_E, E_lower=0.0)
+    with np.errstate(all="raise"), pytest.raises(ValidationError, match="collider temperature"):
+        SpontaneousEmission().detailed_balance(2.0, line=line, temperature=np.array([200.0, 0.0]))

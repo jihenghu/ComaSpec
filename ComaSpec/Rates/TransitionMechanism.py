@@ -128,7 +128,7 @@ class TransitionMechanism(ABC):
         T = np.asarray(temperature, dtype=np.float64)
         k_lu, valid = kernels.detailed_balance(
             rate_ul, line.g_upper / line.g_lower, line.E_upper - line.E_lower, T, NUMPY)
-        if not valid:
+        if not np.all(valid):
             raise ValidationError(
                 f"{self.name}: collider temperature must be finite and positive"
             )

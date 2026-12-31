@@ -138,7 +138,8 @@ def planck(nu, temperature):
 
     nu = np.asarray(nu, dtype=np.float64)
     T = np.asarray(temperature, dtype=np.float64)
-    return kernels.planck(nu, T, NUMPY)[()]   # a scalar for scalar input
+    with np.errstate(divide="ignore", over="ignore"):   # an infinite `T` gives inf, silently
+        return kernels.planck(nu, T, NUMPY)[()]         # a scalar for scalar input
 
 
 def radiation_temperature(nu, intensity):
