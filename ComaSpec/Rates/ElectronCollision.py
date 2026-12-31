@@ -34,6 +34,7 @@ import numpy as np
 
 from ..Kernels import Rates as kernels
 from ..Utils.Backend import NUMPY
+from ..Utils.LineTable import method_replaced
 from .TransitionMechanism import TransitionMechanism
 
 #: Collision partner these rates describe (the `CollisionData.partner` label).
@@ -52,6 +53,8 @@ class ElectronCollision(TransitionMechanism):
     def deexcitation_coefficients(self, molecule, lines, *, temperature):
         """`k_ul (ncell, nline)` of all lines; `lines` is the `LineTable` of the molecule."""
 
+        if method_replaced(self, "born_dipole_coefficient", ElectronCollision):
+            return self.coefficients_line_by_line(molecule, temperature=temperature)
         k_ul = self.born_dipole_coefficient(lines, temperature=temperature[:, None])
         return self.with_tables(k_ul, molecule, temperature=temperature)
 
@@ -64,7 +67,11 @@ class ElectronCollision(TransitionMechanism):
         return self.born_dipole_coefficient(line, temperature=temperature)
 
     def born_dipole_coefficient(self, line, *, temperature):
-        """Thermally averaged Born dipole `k_ul(T_e)` [m^3 s^-1] from `A_ul`."""
+        """Thermally averaged Born dipole `k_ul(T_e)` [m^3 s^-1] from `A_ul`.
+
+        The built-in rates pass a `LineTable` with all lines and temperatures `(ncell, 1)`. A
+        subclass that replaces this method gets one `line` and temperatures `(ncell,)`.
+        """
 
         T_e = np.asarray(temperature, dtype=np.float64)
         return kernels.born_dipole(line.A_ul, line.nu_ul, T_e, NUMPY)

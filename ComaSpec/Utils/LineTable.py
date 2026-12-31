@@ -56,4 +56,10 @@ def only_single_line_method_replaced(obj, single, many):
     return False
 
 
-__all__ = ["LineTable", "only_single_line_method_replaced"]
+def method_replaced(obj, name, base):
+    """Whether `obj` uses another method `name` than the class `base` defines."""
+
+    return name in vars(obj) or getattr(type(obj), name) is not getattr(base, name)
+
+
+__all__ = ["LineTable", "method_replaced", "only_single_line_method_replaced"]
