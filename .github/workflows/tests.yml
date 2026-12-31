@@ -16,16 +16,12 @@ concurrency:
 jobs:
   pytest:
     name: Python ${{ matrix.python }}
-    runs-on: ${{ matrix.os }}
+    runs-on: ubuntu-latest
     timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.11", "3.13"]
-        os: [ubuntu-latest]
-        include:
-          - python: "3.9"      # the oldest supported; GitHub has it for Ubuntu 24.04, not 26.04
-            os: ubuntu-24.04
+        python: ["3.11", "3.13"]   # the oldest supported, and a newer one
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-python@v7

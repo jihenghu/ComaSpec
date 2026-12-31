@@ -7,7 +7,7 @@ name = "comaspec"
 version = "1.0.0"
 description = "ComaSpec (Coma Atmospheric Radiative Transfer Simulator) — a modular radiative transfer simulator for cometary atmospheres and planetary plume ejecta, with extensible solvers and high-performance computing."
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "Jiheng Hu", email = "hjh18305@gmail.com" }]
 keywords = [
@@ -24,8 +24,9 @@ classifiers = [
     "Topic :: Scientific/Engineering :: Physics",
 ]
 dependencies = [
-    "numpy>=1.23",
-    "scipy>=1.7",
+    # the first releases for Python 3.11
+    "numpy>=1.23.2",
+    "scipy>=1.9.2",
 ]
 
 [project.optional-dependencies]

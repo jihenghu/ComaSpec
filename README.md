@@ -37,18 +37,24 @@ Planned:
   run on NumPy or JAX. The user interface stays the same, and the results agree with
   1.0.0 to about 1e-10.
 * **2.0**: an optional JAX backend, gradients of the spectrum, and parameter retrieval
-  with emcee or PyMC. The JAX and PyMC parts will need Python 3.12; the rest stays on
-  Python ≥ 3.9. See [the planned interface](#planned-for-version-20-jax-gradients-and-retrieval).
+  with emcee or PyMC. PyMC 6 needs Python 3.12; the rest will run on Python ≥ 3.11.
+  See [the planned interface](#planned-for-version-20-jax-gradients-and-retrieval).
 
 ## Install (development)
 
-Requires Python ≥ 3.9, and pip ≥ 21.3 for the editable install.
+Requires Python ≥ 3.11.
 
 ```bash
 git clone https://github.com/jihenghu/ComaSpec.git
 cd ComaSpec
 pip install -e ".[dev]"            # the package and pytest
 pip install -e ".[dev,examples]"   # plus matplotlib and JupyterLab for the notebooks in examples/
+```
+
+Version 1.0.0 also runs on Python 3.9 and 3.10:
+
+```bash
+pip install "git+https://github.com/jihenghu/ComaSpec.git@v1.0.0"
 ```
 
 ## Quickstart
