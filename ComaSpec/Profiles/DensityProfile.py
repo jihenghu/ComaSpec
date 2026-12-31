@@ -4,11 +4,23 @@
 
 The photodissociation attenuation is measured from the nucleus centre (`r`, the
 standard Haser form), not from the nucleus surface; `r_nucleus` bounds the grid
-but does not offset the exponent. The travel time is `r / v(r)`, with the local
-velocity: gas accelerates only close to the nucleus, where little is lost. The term is optional
+but does not offset the exponent. The term is optional
 (`photodissociation=False` gives the free-outflow limit `Q / (4 pi r^2 v)`,
 which is inverse-square when `v` is constant). `props[IDEN]` is the total number
 density of the modeled species.
+
+The travel time is approximated by `r / v(r)`, with the local velocity; Lee et
+al. (2011, Eq. 9) use the same form. For constant `v` it is exact, up to the constant
+`r_nucleus / v`.
+Gas that starts slowly takes longer, so away from the nucleus the density is too high,
+by a constant factor beyond the region of acceleration. For a 2 km nucleus at 1 AU:
+
+    velocity profile                          H2O      NH3    H2S
+    default, 10 m/s at the surface            0.8 %    14 %   26 %
+    240 m/s at the surface, 750 m/s far out   0.01 %   0.2 %  0.4 %
+
+For short-lived gases (NH3, H2CO, H2S) use a velocity profile with a realistic speed at
+the surface. An integral along the path is a possible future option (issue #46).
 """
 
 from __future__ import annotations

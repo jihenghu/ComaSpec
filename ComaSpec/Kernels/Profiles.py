@@ -24,9 +24,9 @@ def haser_density(r, v, production_rate, beta, r_h, xp):
     """Haser density ``n = Q / (4 pi r² v) exp(-(beta / r_h²) r / v)`` [m^-3].
 
     `beta` is the photodissociation rate at 1 AU [s^-1]; 0 gives the free outflow. The coma is
-    far smaller than `r_h`, so the whole of it has one rate. The travel time is taken as
-    ``r / v(r)``, with the local velocity: gas that still accelerates close to the nucleus has
-    travelled only a short time there.
+    far smaller than `r_h`, so the whole of it has one rate. The travel time is approximated by
+    ``r / v(r)``, with the local velocity; it is too short if the gas starts slowly, which matters
+    for short-lived gases (numbers in `Profiles/DensityProfile.py`, issue #46).
     """
 
     n = production_rate / (4.0 * xp.pi * r**2 * v)
