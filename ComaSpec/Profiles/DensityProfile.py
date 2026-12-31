@@ -4,7 +4,8 @@
 
 The photodissociation attenuation is measured from the nucleus centre (`r`, the
 standard Haser form), not from the nucleus surface; `r_nucleus` bounds the grid
-but does not offset the exponent. The term is optional
+but does not offset the exponent. The travel time is `r / v(r)`, with the local
+velocity: gas accelerates only close to the nucleus, where little is lost. The term is optional
 (`photodissociation=False` gives the free-outflow limit `Q / (4 pi r^2 v)`,
 which is inverse-square when `v` is constant). `props[IDEN]` is the total number
 density of the modeled species.
@@ -13,6 +14,9 @@ density of the modeled species.
 from __future__ import annotations
 
 import numpy as np
+
+from ..Kernels import Profiles as kernels
+from ..Utils.Backend import NUMPY
 
 
 class DensityProfile:
@@ -57,9 +61,8 @@ class DensityProfile:
             raise ValueError("xcell must be outside the nucleus")
         if not np.all(np.isfinite(v)) or np.any(v <= 0.0):
             raise ValueError("velocity must be finite and strictly positive")
-        n = production_rate / (4.0 * np.pi * r**2 * v)
-        if self.photodissociation and self.beta > 0.0:
-            n = n * np.exp(-(self.beta / r_h**2) * r / v)
+        beta = self.beta if self.photodissociation else 0.0
+        n = kernels.haser_density(r, v, production_rate, beta, r_h, NUMPY)
         if not np.all(np.isfinite(n)) or np.any(n < 0.0):
             raise ValueError("density profile produced non-physical values")
         return np.ascontiguousarray(n, dtype=np.float64)

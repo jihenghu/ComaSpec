@@ -12,6 +12,9 @@ from __future__ import annotations
 
 import numpy as np
 
+from ..Kernels import Profiles as kernels
+from ..Utils.Backend import NUMPY
+
 
 class TemperatureProfile:
     def __init__(self, t0=150.0, r0=2.0e3, a=1.0, b=0.06):
@@ -34,7 +37,7 @@ class TemperatureProfile:
         r = np.asarray(xcell, dtype=np.float64)
         if not np.all(np.isfinite(r)) or np.any(r <= 0.0):
             raise ValueError("xcell must be finite and positive")
-        T = self.t0 * (self.a * self.r0 / r + self.b)
+        T = kernels.temperature(r, self.t0, self.r0, self.a, self.b, NUMPY)
         if not np.all(np.isfinite(T)) or np.any(T <= 0.0):
             raise ValueError("temperature profile produced non-positive values")
         return np.ascontiguousarray(T, dtype=np.float64)

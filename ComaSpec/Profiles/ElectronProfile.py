@@ -63,6 +63,9 @@ from __future__ import annotations
 
 import numpy as np
 
+from ..Kernels import Profiles as kernels
+from ..Utils.Backend import NUMPY
+
 
 class ElectronProfile:
     def __init__(self, t_emax=1.0e4, x_re=1.0, x_ne=1.0, k_rec300=7.0e-13, cell_average=True):
@@ -83,17 +86,12 @@ class ElectronProfile:
     @staticmethod
     def ramp_fraction(r, r_cs):
         """w(r) = clip((r - r_cs)/r_cs, 0, 1) at the points r."""
-        return np.clip((np.asarray(r, dtype=np.float64) - r_cs) / r_cs, 0.0, 1.0)
+        return kernels.electron_ramp(np.asarray(r, dtype=np.float64), r_cs, NUMPY)
 
     @staticmethod
     def ramp_fraction_cell_mean(xbound, r_cs):
         """Mean of w(r) over each cell [xbound[i], xbound[i+1]], in r."""
-        xb = np.asarray(xbound, dtype=np.float64)
-        w_int = (np.clip(xb, r_cs, 2.0 * r_cs) - r_cs) ** 2 / (2.0 * r_cs) + np.maximum(xb - 2.0 * r_cs, 0.0)
-        w = np.diff(w_int) / np.diff(xb)
-        w[xb[1:] <= r_cs] = 0.0                  # exact end values for cells that miss the ramp
-        w[xb[:-1] >= 2.0 * r_cs] = 1.0
-        return w
+        return kernels.electron_ramp_mean(np.asarray(xbound, dtype=np.float64), r_cs, NUMPY)
 
     def evaluate(self, *, xcell, velocity, temperature, production_rate, heliocentric_distance,
                  xbound=None):
@@ -121,33 +119,14 @@ class ElectronProfile:
                     or not np.all((xbound[:-1] < r) & (r < xbound[1:]))):
                 raise ValueError("xbound must be positive, increasing and bracket each xcell")
 
-        q29 = 1.0e-29 * q
-        r_cs = self.x_re * 1.125e6 * q29**0.75
-        r_rec = self.x_re * 3.2e6 * q29**0.5
-
+        r_cs = kernels.contact_surface(q, self.x_re, NUMPY)
         if xbound is not None and self.cell_average:
             w = self.ramp_fraction_cell_mean(xbound, r_cs)
-            t_e = np.where(w <= 0.0, t_kin,
-                           np.where(w >= 1.0, self.t_emax, t_kin + (self.t_emax - t_kin) * w))
         else:                                    # point values, as before issue #20
-            t_e = np.empty_like(r)
-            inner = r < r_cs
-            mid = (r >= r_cs) & (r < 2.0 * r_cs)
-            outer = r >= 2.0 * r_cs
-            t_e[inner] = t_kin[inner]
-            t_e[mid] = t_kin[mid] + (self.t_emax - t_kin[mid]) * (r[mid] - r_cs) / r_cs
-            t_e[outer] = self.t_emax
-
-        k_ion = 4.1e-7 * r_h**-2
-        k_rec = self.k_rec300 * (300.0 / t_e) ** 0.5
-        n_e = (
-            self.x_ne
-            * np.sqrt(q * k_ion / (v * k_rec * r_h**2))
-            * (t_e / 300.0) ** 0.15
-            * (r_rec / r**2)
-            * (1.0 - np.exp(-r / r_rec))
-            + 5.0e6 * r_h**-2
-        )
+            w = self.ramp_fraction(r, r_cs)
+        t_e = kernels.electron_temperature(w, t_kin, self.t_emax, NUMPY)
+        n_e = kernels.electron_density(r, v, t_e, q, r_h, self.x_re, self.x_ne, self.k_rec300,
+                                       NUMPY)
         if not np.all(np.isfinite(n_e)) or np.any(n_e < 0.0):
             raise ValueError("electron density profile produced non-physical values")
         if not np.all(np.isfinite(t_e)) or np.any(t_e <= 0.0):

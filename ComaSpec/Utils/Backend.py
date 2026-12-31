@@ -57,7 +57,8 @@ NAMES = (
     # constants
     "pi",
     # elementwise
-    "abs", "exp", "expm1", "isfinite", "log", "log1p", "maximum", "minimum", "sqrt", "where",
+    "abs", "exp", "expm1", "isfinite", "log", "log1p", "maximum", "minimum", "sqrt", "tanh",
+    "where",
     # linear interpolation in a table, held at the end points: interp(x, x_table, y_table)
     "interp",
     # reductions, scans and products

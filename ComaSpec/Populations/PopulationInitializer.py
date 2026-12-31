@@ -11,7 +11,8 @@ from __future__ import annotations
 
 import numpy as np
 
-from ..Utils.Constants import k_B
+from ..Kernels import Rates as kernels
+from ..Utils.Backend import NUMPY
 
 
 class GroundStateInitializer:
@@ -31,7 +32,7 @@ class GroundStateInitializer:
 class LTEInitializer:
     """Boltzmann populations at each cell's kinetic temperature.
 
-        x_i(r) = g_i exp(-E_i / (k_B T(r))) / Z(T(r))
+        x_i(r) = g_i exp(-(E_i - E_min) / (k_B T(r))) / Z(T(r))
     """
 
     def apply(self, coma, molecule):
@@ -39,11 +40,8 @@ class LTEInitializer:
             raise ValueError("LTEInitializer requires a molecule (energies, degeneracies)")
         if molecule.nlevel != coma.nlevel:
             raise ValueError("molecule.nlevel must match coma.nlevel")
-        g = molecule.degeneracies[None, :]          # (1, nlevel)
-        E = molecule.energies[None, :]              # (1, nlevel)
-        T = coma.gas_temperature[:, None]           # (ncell, 1)
-        boltzmann = g * np.exp(-E / (k_B * T))
-        coma.frac[:] = boltzmann / boltzmann.sum(axis=1, keepdims=True)
+        coma.frac[:] = kernels.boltzmann(coma.gas_temperature, molecule.degeneracies,
+                                         molecule.energies, NUMPY)
         coma.fraction_to_population()
 
 
