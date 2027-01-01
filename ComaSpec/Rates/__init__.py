@@ -7,7 +7,7 @@ the plain list handed to the non-LTE solver::
         SpontaneousEmission(),
         StimulatedEmission(),
         RadiativeAbsorption(),
-        MolecularCollision(),         # state-to-state rates, or ...
+        MolecularCollision(),         # state-to-state rates (an error if there are none), or ...
         # ThermalizingCollision(),    # ... n_H2O sigma <v> to Boltzmann (HDO, CH3OH)
         ElectronCollision(),
         SolarPumping(),

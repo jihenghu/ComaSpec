@@ -40,7 +40,9 @@ def band6():
                           spectral_windows=window, flux_recovery=0.62)
 
 
-def hdo_spectrum(mechanisms):
+def hdo_coma(mechanisms):
+    """The coma with solved populations, LTE if `mechanisms` is `None`, and the molecule."""
+
     hdo = Lamda.read_molecule("hdo.dat", collision_cross_section=5e-18,
                               solar_pumping=Psg.read_pumping("hdo.txt"))
     coma = make_coma(ncell=100, r_nucleus=2.0e3, r_outer=1.0e9, heliocentric_distance=1.37,
@@ -54,7 +56,22 @@ def hdo_spectrum(mechanisms):
         solution = NonLTESolver(rt_solver=LocalEscapeProbabilitySolver(), mechanisms=mechanisms,
                                 tolerance=1e-6, max_iter=60).solve(coma, hdo)
         assert solution.converged
+    return coma, hdo
+
+
+def hdo_spectrum(mechanisms):
+    coma, hdo = hdo_coma(mechanisms)
     return SphericalFormalSolver(velocity_offset=80.4).solve(coma, hdo, band6())
+
+
+def test_collisions_keep_hdo_in_lte_near_the_nucleus_only():
+    # innermost cell: 2e-9 from LTE; with electrons but no collisions with water it is 1e-4
+    coma, hdo = hdo_coma([SpontaneousEmission(), StimulatedEmission(), RadiativeAbsorption(),
+                          ThermalizingCollision(), ElectronCollision(), SolarPumping()])
+    lte = ThermalizingCollision.boltzmann(hdo, temperature=coma.gas_temperature)
+    order = coma.inner_to_outer_indices()
+    departure = np.abs(coma.frac - lte).max(axis=1)[order]
+    assert departure[0] < 1e-6 and departure[-1] > 0.1
 
 
 def test_hdo_non_lte_spectrum_is_close_to_the_paper_model():

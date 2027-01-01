@@ -113,7 +113,47 @@ def test_needs_a_cross_section_and_is_an_alternative_to_state_to_state():
         evaluate(coma_for(molecule), molecule)
     with pytest.raises(ValidationError):
         hdo(sigma=-1.0)
-    # LAMDA HDO has no H2O tables and no sigma_ul: state-to-state contributes nothing
+    # LAMDA HDO has no H2O tables and no sigma_ul: state-to-state has nothing to work with
+    molecule = hdo()
+    with pytest.raises(ValidationError, match="ThermalizingCollision.*collision_cross_section"):
+        MolecularCollision().evaluate(
+            coma=coma_for(molecule), molecule=molecule, radiation_field=None)
+
+
+def test_state_to_state_collisions_accept_rates_for_some_lines_only():
     molecule = hdo()
     coma = coma_for(molecule)
-    assert not MolecularCollision().evaluate(coma=coma, molecule=molecule, radiation_field=None).any()
+    line = molecule.transitions[3]
+    line.sigma_ul = 1.0e-19
+    rates = MolecularCollision().evaluate(coma=coma, molecule=molecule, radiation_field=None)
+    pairs = np.argwhere(rates.any(axis=0))
+    assert sorted(map(tuple, pairs.tolist())) == sorted(
+        [(line.level_lower, line.level_upper), (line.level_upper, line.level_lower)])
+
+
+@pytest.mark.parametrize("name", ["deexcitation_coefficient", "deexcitation_coefficients"])
+def test_state_to_state_collisions_accept_the_coefficients_of_a_subclass(name):
+    def coefficients(self, molecule, lines, *, temperature):
+        shape = (temperature.size, molecule.ntransition) if name.endswith("s") else temperature.shape
+        return np.full(shape, 1.0e-17)
+
+    molecule = hdo(sigma=None)
+    own = type("Own", (MolecularCollision,), {name: coefficients})
+    assert own().evaluate(coma=coma_for(molecule), molecule=molecule, radiation_field=None).any()
+
+
+def test_a_subclass_that_only_scales_missing_rates_is_an_error_too():
+    class Doubled(MolecularCollision):
+        def deexcitation_coefficient(self, molecule, line, *, temperature):
+            return 2.0 * super().deexcitation_coefficient(molecule, line, temperature=temperature)
+
+    molecule = hdo()
+    with pytest.raises(ValidationError, match="Doubled: no line of"):
+        Doubled().evaluate(coma=coma_for(molecule), molecule=molecule, radiation_field=None)
+
+
+def test_state_to_state_collisions_of_a_molecule_without_lines_are_zero():
+    molecule = Molecule(name="a", energies=[0.0, 2.0e-22], degeneracies=[1.0, 3.0],
+                        transitions=[], mass=19 * u, reduced_mass=9.2 * u)
+    assert not MolecularCollision().evaluate(
+        coma=coma_for(molecule), molecule=molecule, radiation_field=None).any()
