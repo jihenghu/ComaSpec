@@ -20,6 +20,7 @@ remains a validated state container. The order of the steps is in `coma_state`.
 from __future__ import annotations
 
 import inspect
+import re
 import warnings
 from typing import NamedTuple
 
@@ -186,13 +187,18 @@ def _accepts_xbound(evaluate):
     return "xbound" in params or any(p.kind is p.VAR_KEYWORD for p in params.values())
 
 
+#: Names of water: "H2O", "water", "o-H2O", "para-H2O", "oh2o", with anything after a separator,
+#: but not CH2O, H2O2 or H2O+.
+_WATER_NAME = re.compile(r"((ortho|para|o|p)[- ]?)?(h2o|water)(?![a-z0-9+])", re.IGNORECASE)
+
+
 def warn_default_photodissociation(molecule, density_profile, *, stacklevel):
     """Warn if a molecule other than water is about to get the photodissociation rate of water."""
 
     if density_profile is not None or molecule is None:
         return
     name = str(getattr(molecule, "name", ""))
-    if getattr(molecule, "parent", None) == "H2O" or "h2o" in name.lower():
+    if getattr(molecule, "parent", None) == "H2O" or _WATER_NAME.match(name):
         return
     beta = DensityProfile().beta
     warnings.warn(

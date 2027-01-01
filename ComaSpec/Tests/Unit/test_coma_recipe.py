@@ -5,14 +5,16 @@ from __future__ import annotations
 import pickle
 import subprocess
 import sys
+import threading
 import warnings
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
 from ComaSpec.Core import BackgroundGas, ComaRecipe, Nucleus, make_coma
-from ComaSpec.Core.ComaFactory import coma_state
+from ComaSpec.Core.ComaFactory import coma_state, warn_default_photodissociation
 from ComaSpec.Kernels import Profiles as kernels
 from ComaSpec.Kernels import Rates
 from ComaSpec.Populations.PopulationInitializer import LTEInitializer, PreviousSolutionInitializer
@@ -149,6 +151,14 @@ def test_user_written_profiles_work_in_a_recipe():
     assert np.all(coma.radial_velocity == 500.0) and np.all(coma.gas_temperature == 40.0)
 
 
+def test_an_argument_that_cannot_be_copied_is_named():
+    profile = VelocityProfile()
+    profile.lock = threading.Lock()
+    with pytest.raises(TypeError, match=r"velocity_profile \(VelocityProfile\) cannot be copied"):
+        ComaRecipe(**settings(velocity_profile=profile))
+    make_coma(**settings(velocity_profile=profile))         # does not copy
+
+
 # --- the warning about the photodissociation rate -----------------------------------
 
 
@@ -173,6 +183,19 @@ def test_no_warning_for_water_or_with_a_density_profile():
         make_coma(**settings(density_profile=None))
         make_coma(**settings(HDO, production_rate=1.0e27))
         make_coma(**settings(HDO, production_rate=1.0e27, density_profile=DensityProfile()))
+
+
+@pytest.mark.parametrize("name, warns", [
+    ("H2O", False), ("water", False), ("o-H2O", False), ("para-H2O", False), ("oh2o", False),
+    ("ph2o@daniel", False), ("o-H2O 3 levels", False),
+    ("CH2O", True), ("H2CO", True), ("H2O2", True), ("H2O+", True), ("NH2OH", True), ("HDO", True),
+    ("CH2OHCHO", True), ("X", True),
+])
+def test_water_is_recognized_by_its_whole_name(name, warns):
+    with warnings.catch_warnings(record=True) as record:
+        warnings.simplefilter("always")
+        warn_default_photodissociation(SimpleNamespace(name=name), None, stacklevel=1)
+    assert len(record) == warns
 
 
 # --- kernels -----------------------------------------------------------------------
