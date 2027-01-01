@@ -138,6 +138,19 @@ At the same `tolerance`, plain iteration stops further from the solution than AL
 a fair comparison uses the error against a tightly converged run, as in
 [`examples/validation/03_ali_convergence.ipynb`](examples/validation/03_ali_convergence.ipynb).
 
+To compute several variants of a coma, keep its settings in a `ComaRecipe`. It takes the
+arguments of `make_coma`:
+
+```python
+from ComaSpec.Core import ComaRecipe
+
+recipe = ComaRecipe(ncell=100, r_nucleus=2.0e3, r_outer=1.0e9, heliocentric_distance=1.0,
+                    production_rate=1.0e27, nlevel=water.nlevel, molecule=water,
+                    initializer=LTEInitializer())
+coma = recipe.build()                                    # as make_coma(...)
+denser = recipe.replace(production_rate=1.0e28).build()  # the first recipe is unchanged
+```
+
 ## Planned for version 2.0: JAX, gradients and retrieval
 
 **None of the code in this section works yet.** It shows the planned interface; names may
@@ -236,7 +249,7 @@ workflow, the tests, and the rules for notebooks.
 
 ```
 ComaSpec/         the package
-  Core/           Coma, ComaFactory, Molecule, Nucleus, Observer
+  Core/           Coma, make_coma, ComaRecipe, Molecule, Nucleus, Observer
   Profiles/       density / temperature / velocity / electron profiles
   Spectroscopy/   MolecularLine, BuiltinLines, LAMDA and PSG readers (HITRAN and CDMS planned),
                   line profiles, line optics, photodestruction rates

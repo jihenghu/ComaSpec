@@ -14,12 +14,14 @@ ionosphere is made by the bulk gas, not by a trace species. Without one, the
 molecule is taken to be the whole coma gas (legacy behaviour).
 
 The factory keeps the physics in the swappable `Profiles/` objects; `Coma`
-remains a validated state container.
+remains a validated state container. The order of the steps is in `coma_state`.
 """
 
 from __future__ import annotations
 
 import inspect
+import warnings
+from typing import NamedTuple
 
 import numpy as np
 
@@ -30,6 +32,38 @@ from ..Profiles.VelocityProfile import VelocityProfile
 from ..Populations.PopulationInitializer import GroundStateInitializer
 from ..Utils.Indices import IDEN, IELE, ITEL, ITEMP, IVEL, NPROPS
 from .Coma import Coma
+
+
+class ComaState(NamedTuple):
+    """The radial fields of a coma, one value per cell; `collider_density` may be `None`."""
+
+    velocity: object
+    temperature: object
+    density: object
+    collider_density: object
+    electron_density: object
+    electron_temperature: object
+
+
+def coma_state(xcell, *, velocity, temperature, density, electrons, colliders=None):
+    """Compute the fields of a coma in the standard order, from one function per profile.
+
+    ``velocity(r)``, ``temperature(r)``, ``density(r, v)``, ``colliders(r, v)`` giving the
+    density and the velocity of the background gas, and ``electrons(r, v, T)`` giving
+    ``(n_e, T_e)``, where `v` is the velocity of the gas that makes the electrons: the
+    background, or the molecule without one.
+
+    This holds only the order, and calls no array library. `ComaFactory` passes the methods of
+    the profile objects, which check values and work with NumPy only. Kernels
+    (`Kernels/Profiles.py`) can be passed instead, and then it can be compiled by JAX.
+    """
+
+    v = velocity(xcell)
+    T = temperature(xcell)
+    n = density(xcell, v)
+    n_collider, v_ionized = (None, v) if colliders is None else colliders(xcell, v)
+    n_e, T_e = electrons(xcell, v_ionized, T)
+    return ComaState(v, T, n, n_collider, n_e, T_e)
 
 
 class ComaFactory:
@@ -78,47 +112,54 @@ class ComaFactory:
                 raise ValueError("production_rate is required without a background gas")
             production_rate = background.production_rate_of(molecule)
 
-        velocity = self.velocity_profile.evaluate(xcell)
-        temperature = self.temperature_profile.evaluate(xcell)
-        density = self.density_profile.evaluate(
-            xcell, velocity,
-            production_rate=production_rate,
-            heliocentric_distance=heliocentric_distance,
-            r_nucleus=r_nucleus,
-        )
+        def density(r, v):
+            return self.density_profile.evaluate(
+                r, v,
+                production_rate=production_rate,
+                heliocentric_distance=heliocentric_distance,
+                r_nucleus=r_nucleus,
+            )
 
-        collider_names, collider_density = (), None
-        ionizing_rate, ionizing_velocity = production_rate, velocity
-        if background is not None:
-            background_velocity = (velocity if background.velocity_profile is None
-                                   else background.velocity_profile.evaluate(xcell))
-            collider_names = (background.name,)
-            collider_density = background.density_profile.evaluate(
-                xcell, background_velocity,
+        def colliders(r, v):
+            v_bg = v if background.velocity_profile is None else background.velocity_profile.evaluate(r)
+            n_bg = background.density_profile.evaluate(
+                r, v_bg,
                 production_rate=background.production_rate,
                 heliocentric_distance=heliocentric_distance,
                 r_nucleus=r_nucleus,
-            )[None, :]
-            ionizing_rate, ionizing_velocity = background.production_rate, background_velocity
+            )
+            return n_bg, v_bg
 
+        ionizing_rate = production_rate if background is None else background.production_rate
         # cell boundaries let ElectronProfile cell-average its T_e ramp (issue #20);
         # a user-supplied electron model without an `xbound` argument still works
         extra = {"xbound": xbound} if _accepts_xbound(self.electron_profile.evaluate) else {}
-        electron_density, electron_temperature = self.electron_profile.evaluate(
-            xcell=xcell,
-            **extra,
-            velocity=ionizing_velocity,
-            temperature=temperature,
-            production_rate=ionizing_rate,
-            heliocentric_distance=heliocentric_distance,
+
+        def electrons(r, v, T):
+            return self.electron_profile.evaluate(
+                xcell=r,
+                **extra,
+                velocity=v,
+                temperature=T,
+                production_rate=ionizing_rate,
+                heliocentric_distance=heliocentric_distance,
+            )
+
+        state = coma_state(
+            xcell,
+            velocity=self.velocity_profile.evaluate,
+            temperature=self.temperature_profile.evaluate,
+            density=density,
+            electrons=electrons,
+            colliders=None if background is None else colliders,
         )
 
         props = np.zeros((NPROPS, ncell), dtype=np.float64, order="C")
-        props[ITEMP] = temperature
-        props[IDEN] = density
-        props[IVEL] = velocity
-        props[IELE] = electron_density
-        props[ITEL] = electron_temperature
+        props[ITEMP] = state.temperature
+        props[IDEN] = state.density
+        props[IVEL] = state.velocity
+        props[IELE] = state.electron_density
+        props[ITEL] = state.electron_temperature
 
         coma = Coma(
             xcell=xcell,
@@ -128,8 +169,9 @@ class ComaFactory:
             heliocentric_distance=heliocentric_distance,
             production_rate=production_rate,
             nucleus=nucleus,
-            collider_density=collider_density,
-            collider_names=collider_names,
+            collider_density=(None if background is None
+                              else np.asarray(state.collider_density)[None, :]),
+            collider_names=() if background is None else (background.name,),
             background=background,
         )
         self.initializer.apply(coma, molecule=molecule)
@@ -142,6 +184,22 @@ def _accepts_xbound(evaluate):
     except (TypeError, ValueError):
         return False
     return "xbound" in params or any(p.kind is p.VAR_KEYWORD for p in params.values())
+
+
+def warn_default_photodissociation(molecule, density_profile, *, stacklevel):
+    """Warn if a molecule other than water is about to get the photodissociation rate of water."""
+
+    if density_profile is not None or molecule is None:
+        return
+    name = str(getattr(molecule, "name", ""))
+    if getattr(molecule, "parent", None) == "H2O" or "h2o" in name.lower():
+        return
+    beta = DensityProfile().beta
+    warnings.warn(
+        f"no density_profile given for {name!r}: its density uses the photodissociation rate of "
+        f"water, {beta:g} s^-1 at 1 AU. Pass density_profile=DensityProfile(beta=...) or "
+        "DensityProfile.from_photorates(...) to set the rate",
+        UserWarning, stacklevel=stacklevel + 1)
 
 
 def make_coma(
@@ -168,7 +226,10 @@ def make_coma(
     `background` (a `BackgroundGas`) supplies the collider density and the
     electrons; `production_rate` may then be omitted for an ortho/para-H2O
     `molecule`, which takes its share of the background water.
+
+    `ComaRecipe` takes the same arguments and keeps them, to build variants of a coma.
     """
+    warn_default_photodissociation(molecule, density_profile, stacklevel=2)
     factory = ComaFactory(
         velocity_profile=velocity_profile,
         temperature_profile=temperature_profile,
