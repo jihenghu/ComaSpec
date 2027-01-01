@@ -57,7 +57,7 @@ def only_single_line_method_replaced(obj, single, many):
 
 
 def method_replaced(obj, name, base):
-    """Whether `obj` uses another method `name` than the class `base` defines."""
+    """Whether `obj` uses another method `name` than `base`, a class or a record of its methods."""
 
     return name in vars(obj) or getattr(type(obj), name) is not getattr(base, name)
 

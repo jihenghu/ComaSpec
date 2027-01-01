@@ -338,4 +338,22 @@ class SortedGrid:
         return np.interp(R, self.r, self.v)
 
 
-__all__ = ["NucleusBoundary", "ShellRayTracer", "SortedGrid", "SurfaceField"]
+#: The methods whose work `NucleusPaths` does for all cells at once without calling them, as
+#: defined above. A method used for the nucleus term cell by cell belongs in this list.
+_LIBRARY_METHODS = [
+    (cls, name, vars(cls)[name]) for cls, names in (
+        (ShellRayTracer, ("rays", "receiving_nodes", "profile_path", "surface_incidence")),
+        (NucleusBoundary, ("__init__", "from_coma", "intensity")),
+        (SurfaceField, ("__init__", "at")),
+        (SortedGrid, ("velocity",)),
+    ) for name in names]
+
+
+def class_method_replaced():
+    """Whether one of `_LIBRARY_METHODS` was replaced on its class, e.g. by `mock.patch.object`."""
+
+    return any(vars(cls).get(name) is not method for cls, name, method in _LIBRARY_METHODS)
+
+
+__all__ = ["NucleusBoundary", "ShellRayTracer", "SortedGrid", "SurfaceField",
+           "class_method_replaced"]

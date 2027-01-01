@@ -1,0 +1,135 @@
+"""Kernels of the rays between the cells and the nucleus, through spherical shells.
+
+A ray from a cell to the nucleus only goes inwards, and a ray that leaves the nucleus
+surface only goes outwards, so each crosses every shell at most once. All rays therefore fit
+in arrays with one entry per shell; a shell that a ray does not cross has length zero.
+Shells are ordered from the inside out. The line of sight, the projected velocity and the
+profile average along a piece are those of `RTSolvers/ShellRays.py`.
+
+Everything here but `nucleus_correction`, `surface_field` and `interpolate` is independent of
+the level populations.
+"""
+
+from __future__ import annotations
+
+from .Radiation import escape_beta
+
+
+def nucleus_directions(r, R_N, nodes, weights, xp):
+    """Directions from radius `r (ncell,)` that end on the nucleus: `(eta, weight)`, `(ncell, nray)`.
+
+    Gauss-Legendre in the polar angle between ``cos(theta_c) = -sqrt(1 - (R_N/r)^2)`` and pi;
+    the weights are ``(1/2) sin(theta) dtheta``.
+    """
+
+    edge = xp.arccos(-xp.sqrt(xp.maximum(1.0 - (R_N / r) ** 2, 0.0)))[:, None]
+    half = 0.5 * (xp.pi - edge)
+    theta = edge + half * (nodes + 1.0)
+    return xp.cos(theta), 0.5 * half * weights * xp.sin(theta)
+
+
+def _split(start, end, fractions, xp):
+    length = (end - start)[..., None]
+    step = 1.0 / fractions.shape[0]
+    return start[..., None] + length * fractions, start[..., None] + length * (fractions + step)
+
+
+def inward_pieces(r, eta, rb, fractions, xp):
+    """Where the rays ``eta < 0`` of each cell cross the shells: `(s_a, s_b)`, distances from the cell.
+
+    `r (ncell,)`, `eta (ncell, nray)`, `rb (nshell + 1,)`; the result is
+    `(ncell, nray, nshell, npiece)`, each crossing split into equal pieces that start at the
+    `fractions` ``0, 1/n, 2/n, ...``. The radius ``R_k`` is crossed at
+    ``s = -r eta - sqrt(R_k^2 - b^2)``, with ``b^2 = r^2 (1 - eta^2)``; boundaries outside the
+    cell are moved to the cell.
+    """
+
+    b2 = (r[:, None] ** 2 * (1.0 - eta**2))[..., None]
+    closest = (-r[:, None] * eta)[..., None]
+    R = xp.minimum(rb, r[:, None])[:, None, :]
+    s = closest - xp.sqrt(xp.maximum(R**2 - b2, 0.0))
+    return _split(s[..., 1:], s[..., :-1], fractions, xp)
+
+
+def outward_pieces(R_N, eta, rb, fractions, xp):
+    """As `inward_pieces`, for rays ``eta > 0 (nray,)`` from the nucleus surface: `(nray, nshell, npiece)`."""
+
+    b2 = (R_N**2 * (1.0 - eta**2))[:, None]
+    s = (-R_N * eta)[:, None] + xp.sqrt(xp.maximum(rb**2 - b2, 0.0))
+    return _split(s[:, :-1], s[:, 1:], fractions, xp)
+
+
+def shell_profile(s_a, s_b, r_i, eta, y, r, v, sigma_v, xp):
+    """``D = Σ_pieces <phi_v> Δs`` of every shell, `(..., ny, nshell)`.
+
+    `s_a`, `s_b` are `(..., nshell, npiece)`, `r_i` and `eta` the starting radius and direction,
+    both `(...)`, `y (..., ny)` the velocities at which the profile is wanted. `v` is linear between the
+    cell radii `r`; `sigma_v (nshell,)`. With the projected velocity ``u = -v(R) (r_i eta + s)/R``
+    linear along a piece,
+
+        ``<phi_v> = [Φ((y - u_a)/sigma_v) - Φ((y - u_b)/sigma_v)] / (u_b - u_a)``,
+
+    and ``phi_v`` at the middle of the piece where ``|u_b - u_a| < 1e-4 sigma_v``.
+    """
+
+    start = (r_i * eta)[..., None, None]
+    r2 = (r_i**2)[..., None, None]
+
+    def projected_velocity(s):
+        R = xp.sqrt(xp.maximum(r2 + 2.0 * start * s + s**2, 0.0))
+        return -xp.interp(R, r, v) * (start + s) / R
+
+    u_a, u_b = projected_velocity(s_a), projected_velocity(s_b)
+    width = sigma_v[:, None]
+    du = u_b - u_a
+    still = xp.abs(du) < 1.0e-4 * width
+    offset = y[..., None, None]                                    # (..., ny, 1, 1)
+    u_a, u_b, du, still, ds = (
+        a[..., None, :, :] for a in (u_a, u_b, du, still, s_b - s_a))
+    z_a, z_b = (offset - u_a) / width, (offset - u_b) / width
+    # Φ(z_a) - Φ(z_b) in the lower tail, where the difference keeps its precision
+    flip = xp.where(z_a + z_b > 0.0, -1.0, 1.0)
+    moving = flip * (xp.ndtr(flip * z_a) - xp.ndtr(flip * z_b)) / xp.where(still, 1.0, du)
+    middle = xp.exp(-0.5 * (0.5 * (z_a + z_b)) ** 2) / (xp.sqrt(2.0 * xp.pi) * width)
+    return xp.sum(xp.where(still, middle, moving) * ds, axis=-1)
+
+
+def nucleus_correction(D, K, excess, ray_weight, freq_weight, xp):
+    """``ΔjBar = Σ_rays w Σ_y w_y e^{-τ} [I_N(y) - jBar^ext]``, `(ncell, nline)`.
+
+    `D (ncell, nray, ny, nshell)`, `K (nshell, nline)`, ``τ = Σ_shells D K``; `excess` is the bracket,
+    `(nline,)` or `(ncell, nray, ny, nline)`.
+    """
+
+    tau = (D.reshape(-1, K.shape[0]) @ K).reshape(D.shape[:-1] + (K.shape[1],))
+    weight = (ray_weight[:, :, None] * freq_weight)[..., None]
+    return xp.sum(weight * xp.exp(-tau) * excess, axis=(1, 2))
+
+
+def surface_field(D, K, E, weight, xp):
+    """``F_in/pi`` at the nucleus surface, from the gas and as the transmitted part of the background.
+
+    `D (nray, ny, nshell)` of the outward rays, `K` and `E` `(nshell, nline)`, `weight (nray,)` =
+    ``2 eta d eta``. Returns two arrays `(ny, nline)`: ``Σ w Σ_shells e^{-τ_before} E D beta(K D)`` and
+    ``Σ w e^{-τ_total}``. `K` and `E` are constant in a shell, so the sum over shells equals the sum
+    over the pieces of each shell exactly, for any number of pieces.
+    """
+
+    path = D[..., None]
+    dtau = path * K
+    tau = xp.cumsum(dtau, axis=2)
+    emitted = xp.exp(-(tau - dtau)) * (path * E) * escape_beta(dtau, xp)
+    w = weight[:, None, None]
+    return (xp.sum(w * xp.sum(emitted, axis=2), axis=0),
+            xp.sum(w * xp.exp(-tau[:, :, -1]), axis=0))
+
+
+def interpolate(table, index, fraction, xp):
+    """Linear interpolation between the rows `index` and `index + 1` of `table (ny, nline)`."""
+
+    f = fraction[..., None]
+    return xp.take(table, index, axis=0) * (1.0 - f) + xp.take(table, index + 1, axis=0) * f
+
+
+__all__ = ["interpolate", "inward_pieces", "nucleus_correction", "nucleus_directions",
+           "outward_pieces", "shell_profile", "surface_field"]

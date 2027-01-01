@@ -52,10 +52,13 @@ under plain Λ-iteration with the default `acceleration="auto"`.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 
 from ..Results.NonLTESolution import NonLTESolution
 from ..RTSolvers.RTSolver import source_function
+from ..Utils.LineTable import method_replaced
 from ..Utils.Numerics import safe_divide
 from ..Utils.Validation import ValidationError
 from .StatisticalEquilibriumSolver import StatisticalEquilibriumSolver
@@ -189,9 +192,10 @@ class NonLTESolver:
         field = None
         residual = float("inf")
         converged = False
+        extra = self._workspace()
 
         for _ in range(self.max_iter):
-            field, residual = self.step(coma, molecule, floor=floor)
+            field, residual = self.step(coma, molecule, floor=floor, **extra)
             history.append(residual)
             if residual <= self.tolerance:
                 converged = True
@@ -231,17 +235,32 @@ class NonLTESolver:
             self.initializer.apply(coma, molecule)
         coma.validate()
 
-    def step(self, coma, molecule, *, floor=None):
+    def _workspace(self):
+        """``{"workspace": ...}`` for the steps of one solve, empty if it cannot be used."""
+
+        # asked from the class: an object that only forwards attributes to a solver has its own solve,
+        # and an attribute of this name on the solver is the user's
+        make = getattr(type(self.rt_solver), "workspace", None)
+        if not callable(make) or method_replaced(self, "step", _LIBRARY):
+            return {}
+        workspace = make(self.rt_solver)
+        return {} if workspace is None else {"workspace": workspace}
+
+    def step(self, coma, molecule, *, floor=None, workspace=None):
         """Run one RT → SE → update cycle; return `(radiation_field, residual)`.
 
         Public so that a notebook or a test can walk the iteration one step at a
-        time. `floor` is recomputed from the coma when omitted.
+        time. `floor` is recomputed from the coma when omitted; `workspace` is what
+        `rt_solver.workspace()` returned, to reuse between steps.
         """
 
         if floor is None:
             floor = self.residual_floor(coma)
         previous = coma.population.copy()
-        field = self.rt_solver.solve(coma, molecule)
+        if workspace is None:
+            field = self.rt_solver.solve(coma, molecule)
+        else:
+            field = self.rt_solver.solve(coma, molecule, workspace=workspace)
         driving = field
         if self.applied_acceleration(field) == "ali":
             # S_old: the source functions of the populations the field was made from
@@ -365,5 +384,8 @@ def _positive(value, *, name):
         raise ValidationError(f"{name} must be finite and positive")
     return number
 
+
+#: The method as defined above, to notice one that is replaced on the class itself.
+_LIBRARY = SimpleNamespace(step=NonLTESolver.step)
 
 __all__ = ["NonLTESolver", "ACCELERATIONS", "DEFAULT_FLOOR_FRACTION"]

@@ -59,8 +59,9 @@ the outflow (by 17 orders of magnitude at 100 km for Q = 3.7e26 s^-1) and the
 correction vanishes; at low production rates the coma is transparent and it
 tends to the solid-angle term ``W [I_N - jBar^ext]``. Everything else stays
 Sobolev, so the correction equals the nucleus's effect in the spherical Λ solver
-to rounding. It costs one ray family per cell (about a tenth of a spherical Λ
-solve) and is skipped when there is no radiative nucleus.
+to rounding. The rays and profiles do not depend on the populations, so a non-LTE
+solve makes them once (`NucleusPaths.py`). The term is skipped when there is no
+radiative nucleus.
 
 ``dv/dr`` is taken from the stored cell-center velocities by second-order
 finite differences in the radial direction, so the solver works on any
@@ -69,12 +70,18 @@ finite differences in the radial direction, so the solver works on any
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 
+from ..Kernels import EscapeProbability as kernels
 from ..Results.MeanRadiationField import MeanRadiationField
+from ..Utils.Backend import NUMPY
+from ..Utils.LineTable import method_replaced
 from ..Utils.Validation import ValidationError
-from .RTSolver import T_CMB, RTSolver, escape_beta, trapped_per_tau
-from .ShellRays import NucleusBoundary, ShellRayTracer, SortedGrid
+from .NucleusPaths import NucleusPaths, _slices
+from .RTSolver import T_CMB, RTSolver
+from .ShellRays import NucleusBoundary, ShellRayTracer, SortedGrid, class_method_replaced
 
 #: Absolute floor on ``|dv_los/ds|`` [s^-1]: a direction with no velocity
 #: gradient has an enormous, but finite, Sobolev optical depth.
@@ -83,6 +90,11 @@ GRADIENT_FLOOR = 1.0e-30
 
 class LocalEscapeProbabilitySolver(RTSolver):
     """``jBar = (1 - <beta>) S + <beta> jBar^ext`` from the local Sobolev optical depth."""
+
+    #: Bytes that one non-LTE solve may use to keep the paths to the nucleus between iterations,
+    #: about 17 MB for 200 cells and growing with the square. Above it they are made again every
+    #: time, with the same result; 0 never keeps them.
+    path_memory_limit = 2**30
 
     def __init__(self, *, n_mu=48, n_mu_nucleus=8, n_freq=12, n_sub=3,
                  background_temperature=T_CMB):
@@ -117,33 +129,47 @@ class LocalEscapeProbabilitySolver(RTSolver):
         """``|dv_los/ds|`` for every cell and quadrature direction, `(ncell, n_mu)`."""
 
         divergence, dvdr = self.velocity_gradient(coma)
-        mu2 = self.mu**2
-        gradient = mu2[None, :] * dvdr[:, None] + (1.0 - mu2[None, :]) * divergence[:, None]
-        return np.maximum(np.abs(gradient), GRADIENT_FLOOR)
+        return kernels.line_of_sight_gradient(divergence, dvdr, self.mu, GRADIENT_FLOOR, NUMPY)
 
-    def solve(self, coma, molecule):
+    def workspace(self):
+        """A `NucleusPaths` for the iterations of one solve (see `RTSolver.workspace`).
+
+        `None` if a subclass or an assignment replaces `solve`, `nucleus_correction` or the ray
+        tracing: those are called as they are, without the keyword.
+        """
+
+        if (self._replaced("solve") or self._replaced("nucleus_correction")
+                or not self._library_tracer()):
+            return None
+        return NucleusPaths(self.path_memory_limit)
+
+    def _replaced(self, name):
+        return method_replaced(self, name, _LIBRARY)
+
+    def _library_tracer(self):
+        """Whether the rays are traced by `ShellRayTracer` itself, which the kernels reproduce.
+
+        Not if a method was replaced on the tracer, or on one of the classes in `ShellRays.py`.
+        """
+
+        return (type(self.tracer) is ShellRayTracer and not class_method_replaced() and not any(
+            callable(getattr(ShellRayTracer, name, None)) for name in vars(self.tracer)))
+
+    def solve(self, coma, molecule, *, workspace=None):
         self.check_inputs(coma, molecule)
         gradient = self.los_gradient(coma)                      # (ncell, n_mu)
-        shape = (coma.ncell, molecule.ntransition)
-        jBar = np.empty(shape)
-        escape = np.empty(shape)
-        lambda_star = np.empty(shape)
         states = self.line_states(coma, molecule)
+        shape = (coma.ncell, molecule.ntransition)
+        jBar, escape, lambda_star = np.empty(shape), np.empty(shape), np.empty(shape)
+        for lines in _slices(molecule.ntransition, gradient.size):
+            jBar[:, lines], escape[:, lines], lambda_star[:, lines] = kernels.sobolev_field(
+                states.K[:, lines], states.E[:, lines], states.J_ext[lines], gradient,
+                self.mu_weights, NUMPY)
 
-        for t in range(molecule.ntransition):
-            tau = states.K[:, t, None] / gradient                   # tau_S(mu)
-            emission_measure = states.E[:, t, None] / gradient      # tau_S(mu) S
-            beta = escape_beta(tau)
-            escape[:, t] = beta @ self.mu_weights
-            # Λ* = <1 - beta>, formed as <(1 - beta)/tau · tau> like the trapped
-            # term rather than as 1 - <beta>: in a thin direction 1 - beta ≈ tau/2
-            # would lose ~eps/tau to cancellation, and Λ*·S would then differ from
-            # the trapped part of jBar by more than round-off.
-            lambda_star[:, t] = (trapped_per_tau(tau) * tau) @ self.mu_weights
-            trapped = (trapped_per_tau(tau) * emission_measure) @ self.mu_weights
-            jBar[:, t] = trapped + escape[:, t] * states.J_ext[t]
-
-        nucleus_term = self.nucleus_correction(coma, molecule)
+        if workspace is None:
+            nucleus_term = self.nucleus_correction(coma, molecule)
+        else:
+            nucleus_term = self.nucleus_correction(coma, molecule, workspace=workspace)
         if nucleus_term is not None:
             # Only a nucleus colder than the background could push this below zero.
             jBar = np.maximum(jBar + nucleus_term, 0.0)
@@ -159,8 +185,12 @@ class LocalEscapeProbabilitySolver(RTSolver):
                       "background_temperature": self.background_temperature},
         )
 
-    def nucleus_correction(self, coma, molecule):
-        """``ΔjBar (ncell, ntransition)`` from a radiative nucleus, or `None`."""
+    def nucleus_correction(self, coma, molecule, *, workspace=None):
+        """``ΔjBar (ncell, ntransition)`` from a radiative nucleus, or `None`.
+
+        The Doppler width of the first line is used for every line: `sigma_v_turb` must be the
+        same for all lines of a molecule.
+        """
 
         if getattr(coma, "nucleus", None) is None or not coma.nucleus.radiative:
             return None
@@ -168,6 +198,11 @@ class LocalEscapeProbabilitySolver(RTSolver):
         grid = SortedGrid(coma, order)
         states = self.line_states(coma, molecule)
         sigma = states.sigma_v[order, 0]
+        if self._library_tracer():
+            paths = NucleusPaths(self.path_memory_limit) if workspace is None else workspace
+            return paths.correction(self.tracer, grid, sigma, states, coma.nucleus, molecule)
+
+        # A user's own ray tracing: ask it cell by cell.
         K, E = states.K[order], states.E[order]
         nucleus = NucleusBoundary.from_coma(coma, molecule, self.tracer, grid, sigma, K, E)
 
@@ -190,5 +225,9 @@ class LocalEscapeProbabilitySolver(RTSolver):
         return (f"{self.name}(n_mu={self.n_mu}, "
                 f"background_temperature={self.background_temperature})")
 
+
+#: The methods as defined above, to notice one that is replaced on the class itself.
+_LIBRARY = SimpleNamespace(solve=LocalEscapeProbabilitySolver.solve,
+                           nucleus_correction=LocalEscapeProbabilitySolver.nucleus_correction)
 
 __all__ = ["LocalEscapeProbabilitySolver"]
