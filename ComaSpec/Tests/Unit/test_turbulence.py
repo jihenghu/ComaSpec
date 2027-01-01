@@ -1,0 +1,90 @@
+"""`sigma_v_turb` must be the same for every line of a molecule (issue #48)."""
+
+from __future__ import annotations
+
+from dataclasses import replace
+
+import numpy as np
+import pytest
+
+from ComaSpec.Core.Nucleus import Nucleus
+from ComaSpec.RTSolvers import (
+    LocalEscapeProbabilitySolver,
+    SphericalDisortSolver,
+    SphericalFormalSolver,
+    SphericalLambdaSolver,
+)
+from ComaSpec.RTSolvers.RTSolver import line_states
+from ComaSpec.Spectroscopy.GaussianLineProfile import GaussianLineProfile
+from ComaSpec.Utils.Validation import ValidationError
+
+from .test_rt_solvers import outflow_coma, three_level_molecule
+
+
+def local_ep(coma, molecule):
+    return LocalEscapeProbabilitySolver().solve(coma, molecule).jBar
+
+
+def spherical_lambda(coma, molecule):
+    return SphericalLambdaSolver(n_mu=4, n_mu_nucleus=4, n_freq=4).solve(coma, molecule).jBar
+
+
+def disort(coma, molecule):
+    pytest.importorskip("pydisort")
+    return SphericalDisortSolver(n_mu=4, n_mu_nucleus=4, n_freq=4).solve(coma, molecule).jBar
+
+
+def formal(coma, molecule):
+    nu = molecule.transitions[1].nu_ul * (1.0 + np.linspace(-2e-6, 2e-6, 5))
+    return SphericalFormalSolver().intensity(
+        coma, molecule, molecule.transitions, np.array([3.0e3, 1.0e5]), nu)[0]
+
+
+SOLVE = [local_ep, spherical_lambda, disort, formal]
+
+
+def setup(*turbulence):
+    molecule = three_level_molecule()
+    for line, value in zip(molecule.transitions, turbulence):
+        line.line_profile = GaussianLineProfile(sigma_v_turb=value)
+    coma = outflow_coma(molecule, ncell=8)
+    coma.nucleus = Nucleus(radius=1.6e3, brightness_temperature=180.0)
+    return coma, molecule
+
+
+@pytest.mark.parametrize("solve", SOLVE)
+def test_different_turbulence_is_an_error_that_names_the_lines(solve):
+    coma, molecule = setup(0.0, 100.0)
+    with pytest.raises(ValidationError, match="same sigma_v_turb") as error:
+        solve(coma, molecule)
+    for line, value in zip(molecule.transitions, ("0.0", "100.0")):
+        assert line.name in str(error.value) and f"sigma_v_turb = {value}" in str(error.value)
+
+
+@pytest.mark.parametrize("solve", SOLVE)
+def test_equal_turbulence_is_used(solve):
+    still, turbulent = solve(*setup(0.0, 0.0)), solve(*setup(100.0, 100.0))
+    assert np.all(np.isfinite(turbulent))
+    assert not np.allclose(turbulent, still, rtol=1e-6, atol=0.0)
+
+
+def test_widths_of_a_replaced_line_state_are_checked_too():
+    class Own(LocalEscapeProbabilitySolver):
+        factor = 1.5
+
+        def line_state(self, coma, molecule, line):
+            state = super().line_state(coma, molecule, line)
+            wider = line is molecule.transitions[1]
+            return replace(state, sigma_v=state.sigma_v * (self.factor if wider else 1.0))
+
+    coma, molecule = setup(0.0, 0.0)
+    with pytest.raises(ValidationError, match="same for all lines"):
+        Own().solve(coma, molecule)
+    Own.factor = 1.0 + 1e-14                        # round-off is not a difference
+    Own().solve(coma, molecule)
+
+
+def test_line_states_itself_accepts_different_widths():
+    coma, molecule = setup(0.0, 100.0)
+    sigma = line_states(coma, molecule, molecule.transitions).sigma_v
+    assert np.all(sigma[:, 1] > sigma[:, 0])
