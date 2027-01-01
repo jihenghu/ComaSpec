@@ -68,6 +68,15 @@ class RTSolver(ABC):
 
         raise NotImplementedError
 
+    def workspace(self):
+        """Something to pass to every `solve` of one non-LTE iteration, as `workspace`, or `None`.
+
+        A solver whose `solve` takes the keyword keeps there what does not depend on the level
+        populations. `NonLTESolver` asks for a new one per solve, so nothing stays on the solver.
+        """
+
+        return None
+
     # --- shared building blocks ---------------------------------------------
 
     @property
