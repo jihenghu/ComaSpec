@@ -227,6 +227,8 @@ def make_coma(
 ):
     """Convenience one-call builder using default profiles unless overridden.
 
+    `ncell` is at most 1000 (`Coma`).
+
     `nucleus` (a `Nucleus` with `radius == r_nucleus`) is attached as
     `coma.nucleus`, the inner radiative boundary the RT solvers read.
     `background` (a `BackgroundGas`) supplies the collider density and the
