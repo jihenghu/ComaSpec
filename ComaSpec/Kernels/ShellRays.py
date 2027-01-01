@@ -111,7 +111,8 @@ def surface_field(D, K, E, weight, xp):
 
     `D (nray, ny, nshell)` of the outward rays, `K` and `E` `(nshell, nline)`, `weight (nray,)` =
     ``2 eta d eta``. Returns two arrays `(ny, nline)`: ``Σ w Σ_shells e^{-τ_before} E D beta(K D)`` and
-    ``Σ w e^{-τ_total}``.
+    ``Σ w e^{-τ_total}``. `K` and `E` are constant in a shell, so the sum over shells equals the sum
+    over the pieces of each shell exactly, for any number of pieces.
     """
 
     path = D[..., None]

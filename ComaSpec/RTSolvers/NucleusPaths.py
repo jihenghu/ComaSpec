@@ -93,7 +93,12 @@ class NucleusPaths:
         return made
 
     def _nbytes(self):
-        """Upper limit of the memory of all paths together."""
+        """Estimate of the memory of all paths together, from the full size of the profile paths.
+
+        About twice what is kept for many cells, where the shells outside each block are not
+        stored. Slightly too low for few cells, a few percent with a reflecting nucleus, because
+        the ray weights and the positions in the surface table are not counted.
+        """
 
         given = self._inputs
         ncell = given["r"].size

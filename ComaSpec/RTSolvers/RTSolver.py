@@ -73,6 +73,7 @@ class RTSolver(ABC):
 
         A solver whose `solve` takes the keyword keeps there what does not depend on the level
         populations. `NonLTESolver` asks for a new one per solve, so nothing stays on the solver.
+        A workspace belongs to one solve at a time; do not share it between threads.
         """
 
         return None
