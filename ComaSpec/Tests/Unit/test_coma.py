@@ -5,7 +5,9 @@ from __future__ import annotations
 import numpy as np
 import pytest
 
-from ComaSpec.Core.Coma import Coma
+from ComaSpec.Core import ComaRecipe
+from ComaSpec.Core import make_coma as build_coma
+from ComaSpec.Core.Coma import MAX_NCELL, Coma
 from ComaSpec.Utils.Indices import IDEN, IELE, ITEL, ITEMP, IVEL, NPROPS
 from ComaSpec.Utils.Validation import ValidationError
 
@@ -422,3 +424,27 @@ def test_observer_to_back_indices_validates_ray_segment_indices():
         coma.observer_to_back_indices(np.array([0.0, 1.0]))
     with pytest.raises(ValidationError, match="out of bounds"):
         coma.observer_to_back_indices(np.array([0, coma.ncell]))
+
+
+# --- the largest number of cells -----------------------------------------------------
+
+
+def test_a_coma_has_at_most_1000_cells():
+    assert MAX_NCELL == 1000
+    coma = make_coma(ncell=MAX_NCELL)
+    coma.validate()
+    with pytest.raises(ValidationError, match="ncell must be at most 1000, got 1001"):
+        make_coma(ncell=MAX_NCELL + 1)
+    coma.ncell = MAX_NCELL + 1
+    with pytest.raises(ValidationError, match="ncell must be at most 1000, got 1001"):
+        coma.validate()
+
+
+@pytest.mark.parametrize("build", [build_coma, lambda **settings: ComaRecipe(**settings).build()],
+                         ids=["make_coma", "ComaRecipe"])
+def test_the_builders_refuse_more_than_1000_cells(build):
+    settings = dict(r_nucleus=2.0e3, r_outer=1.0e9, heliocentric_distance=1.0, nlevel=2,
+                    production_rate=1.0e28)
+    assert build(ncell=1000, **settings).ncell == 1000
+    with pytest.raises(ValidationError, match="ncell must be at most 1000, got 1001"):
+        build(ncell=1001, **settings)

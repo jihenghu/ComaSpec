@@ -16,6 +16,9 @@ from ..Utils.Validation import (
     validate_array,
 )
 
+#: The largest number of cells of a coma.
+MAX_NCELL = 1000
+
 
 class Coma:
     """Owns the radial grid, gas profiles (`props`), and populations.
@@ -29,6 +32,10 @@ class Coma:
     the `background` gas; design D18). A coma built without colliders keeps the
     legacy self-collision rule: `collider("H2O")` is `props[IDEN]`, valid only
     when the modelled molecule is all of the water.
+
+    A coma has at most `MAX_NCELL` cells. Time and memory of the radiative transfer grow with the
+    square of the number of cells or faster, and from about 1200 cells the local escape-probability
+    solver no longer keeps the paths to the nucleus between iterations.
     """
 
     def __init__(
@@ -57,6 +64,7 @@ class Coma:
         self.ncell = int(self.props.shape[1])
         if self.ncell < 1:
             raise ValidationError("ncell must be at least 1")
+        self._validate_max_ncell(self.ncell)
         if self.xcell.shape != (self.ncell,):
             raise ValidationError(
                 f"xcell must have shape ({self.ncell},), got {self.xcell.shape}"
@@ -93,6 +101,11 @@ class Coma:
         self.metadata = {} if metadata is None else dict(metadata)
 
     @staticmethod
+    def _validate_max_ncell(ncell):
+        if ncell > MAX_NCELL:
+            raise ValidationError(f"ncell must be at most {MAX_NCELL}, got {ncell}")
+
+    @staticmethod
     def _validate_nlevel(nlevel):
         if isinstance(nlevel, (bool, np.bool_)) or not isinstance(nlevel, Integral):
             raise ValidationError("nlevel must be an integer >= 2")
@@ -123,6 +136,7 @@ class Coma:
         ncell = int(self.ncell)
         if ncell != self.ncell or ncell < 1:
             raise ValidationError("ncell must be an integer >= 1")
+        self._validate_max_ncell(ncell)
         if self.nprops != NPROPS:
             raise ValidationError(f"nprops must be {NPROPS}")
         nlevel = self._validate_nlevel(self.nlevel)
@@ -247,4 +261,4 @@ class Coma:
         )
 
 
-__all__ = ["Coma"]
+__all__ = ["Coma", "MAX_NCELL"]
