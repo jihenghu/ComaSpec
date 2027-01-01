@@ -256,9 +256,12 @@ def test_a_mechanism_that_replaces_the_coefficient_of_one_line_is_used(cls, hdo)
             return 2.0 * super().deexcitation_coefficient(molecule, line, temperature=temperature)
 
     coma, molecule = hdo
+    molecule = copy.deepcopy(molecule)
+    for line in molecule.transitions:               # HDO itself has no rates with H2O
+        line.sigma_ul = 1.0e-19
     rates = [m.evaluate(coma=coma, molecule=molecule, radiation_field=None)
              for m in (cls(), Doubled())]
-    assert np.allclose(rates[1], 2.0 * rates[0], rtol=1.0e-14)
+    assert rates[0].any() and np.allclose(rates[1], 2.0 * rates[0], rtol=1.0e-14)
 
 
 def test_boltzmann_is_finite_in_a_cold_cell_and_ignores_the_energy_zero():

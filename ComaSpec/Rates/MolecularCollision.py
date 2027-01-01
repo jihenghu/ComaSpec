@@ -26,7 +26,11 @@ transition:
    ``k_ul = <v> sigma_ul`` with the mean relative speed
    ``<v> = sqrt(8 k_B T_g / (pi mu))`` from `molecule.reduced_mass` and the
    transition-specific cross-section `line.sigma_ul`. A transition with neither
-   a table nor a cross-section simply contributes nothing.
+   a table nor a cross-section contributes nothing. If that is so for **every**
+   transition, `evaluate` raises a `ValidationError`: the model would have no
+   neutral collisions. This is the case for molecules read from the LAMDA files
+   (HDO, CH3OH, ...) without rates with H2O. `molecule.collision_cross_section`
+   is not used here, only by `ThermalizingCollision`.
 
 The upward coefficient is never tabulated separately — it follows from detailed
 balance, ``k_lu = k_ul (g_upper/g_lower) exp(-(E_upper - E_lower)/(k_B T_g))``,
@@ -39,6 +43,7 @@ import numpy as np
 
 from ..Kernels import Rates as kernels
 from ..Utils.Backend import NUMPY
+from ..Utils.Validation import ValidationError
 from .TransitionMechanism import TransitionMechanism
 
 #: Collision partner these rates describe (the `CollisionData.partner` label).
@@ -51,8 +56,16 @@ class MolecularCollision(TransitionMechanism):
     partner = PARTNER
 
     def evaluate(self, *, coma, molecule, radiation_field):
-        return self.collision_rates(coma.collider(self.partner), molecule,
-                                    temperature=coma.gas_temperature)
+        density = coma.collider(self.partner)
+        rates = self.collision_rates(density, molecule, temperature=coma.gas_temperature)
+        if molecule.transitions and np.any(density > 0.0) and not rates.any():
+            raise ValidationError(
+                f"{self.name}: no line of {molecule.name!r} has a collision rate with "
+                f"{self.partner} (neither a CollisionData table nor sigma_ul), so there would be "
+                "no neutral collisions. Use ThermalizingCollision() instead, which needs the "
+                "molecule's collision_cross_section [m^2], or attach rates; to leave these "
+                f"collisions out on purpose, remove {self.name} from the mechanisms")
+        return rates
 
     def deexcitation_coefficients(self, molecule, lines, *, temperature):
         """`k_ul (ncell, nline)` of all lines; `lines` is the `LineTable` of the molecule."""
