@@ -56,8 +56,10 @@ from types import SimpleNamespace
 
 import numpy as np
 
+from ..Kernels import NonLTE as kernels
 from ..Results.NonLTESolution import NonLTESolution
 from ..RTSolvers.RTSolver import source_function
+from ..Utils.Backend import NUMPY
 from ..Utils.LineTable import method_replaced
 from ..Utils.Numerics import safe_divide
 from ..Utils.Validation import ValidationError
@@ -68,6 +70,23 @@ DEFAULT_FLOOR_FRACTION = 1.0e-6
 
 #: Accepted values of `NonLTESolver(acceleration=...)`.
 ACCELERATIONS = ("auto", "ali", "none")
+
+
+def nonlte_update(population, *, radiation, accelerate, equilibrium):
+    """Steps 1 and 2 of one iteration, without relaxation: `(n_SE, field, driving)`.
+
+    ``radiation(n)`` gives the radiation field of the populations `n`, ``accelerate(field, n)``
+    the field that drives the rates (the effective field of ALI, or `field` itself), and
+    ``equilibrium(driving)`` the populations these rates imply. At the solution ``n_SE = n``.
+
+    This holds only the order, and calls no array library. `NonLTESolver` passes the methods of
+    its solvers, which check values and work with NumPy only. Functions made of kernels can be
+    passed instead, and then it can be compiled and differentiated by JAX.
+    """
+
+    field = radiation(population)
+    driving = accelerate(field, population)
+    return equilibrium(driving), field, driving
 
 
 class NonLTESolver:
@@ -257,18 +276,24 @@ class NonLTESolver:
         if floor is None:
             floor = self.residual_floor(coma)
         previous = coma.population.copy()
-        if workspace is None:
-            field = self.rt_solver.solve(coma, molecule)
-        else:
-            field = self.rt_solver.solve(coma, molecule, workspace=workspace)
-        driving = field
-        if self.applied_acceleration(field) == "ali":
+        extra = {} if workspace is None else {"workspace": workspace}
+
+        # the solvers read the populations from `coma`, which holds `previous` until `accept`
+        def accelerate(field, _):
+            if self.applied_acceleration(field) != "ali":
+                return field
             # S_old: the source functions of the populations the field was made from
             driving = field.accelerated(*source_function(coma, molecule))
             self.ali_clipped = getattr(self, "ali_clipped", 0) + driving.metadata["ali_clipped"]
             self.ali_clip_depth = max(getattr(self, "ali_clip_depth", 0.0),
                                       driving.metadata["ali_clip_depth"])
-        equilibrium = self.se_solver.solve(coma, molecule, driving)
+            return driving
+
+        equilibrium, field, _ = nonlte_update(
+            previous,
+            radiation=lambda _: self.rt_solver.solve(coma, molecule, **extra),
+            accelerate=accelerate,
+            equilibrium=lambda driving: self.se_solver.solve(coma, molecule, driving))
         updated = self.relax(previous, equilibrium)
         self.accept(coma, updated)
         return field, self.residual(coma.population, previous, floor)
@@ -291,7 +316,7 @@ class NonLTESolver:
 
         if self.relaxation == 1.0:
             return equilibrium
-        return (1.0 - self.relaxation) * previous + self.relaxation * equilibrium
+        return kernels.relax(previous, equilibrium, self.relaxation, NUMPY)
 
     def accept(self, coma, population):
         """Write `population` into `coma`, preserving the coma's invariants.
@@ -350,12 +375,7 @@ class NonLTESolver:
         drop out of the maximum instead of dividing zero by zero.
         """
 
-        scale = np.maximum(population, floor)
-        solved = scale > 0.0
-        if not np.any(solved):
-            return 0.0
-        change = np.abs(population[solved] - previous[solved])
-        return float(np.max(change / scale[solved]))
+        return float(kernels.relative_change(population, previous, floor, NUMPY))
 
     # --- validation -----------------------------------------------------------
 
@@ -388,4 +408,4 @@ def _positive(value, *, name):
 #: The method as defined above, to notice one that is replaced on the class itself.
 _LIBRARY = SimpleNamespace(step=NonLTESolver.step)
 
-__all__ = ["NonLTESolver", "ACCELERATIONS", "DEFAULT_FLOOR_FRACTION"]
+__all__ = ["NonLTESolver", "ACCELERATIONS", "DEFAULT_FLOOR_FRACTION", "nonlte_update"]

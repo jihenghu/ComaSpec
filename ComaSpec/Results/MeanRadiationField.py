@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import numpy as np
 
+from ..Kernels import NonLTE as kernels
+from ..Utils.Backend import NUMPY
 from ..Utils.Validation import ValidationError
 
 
@@ -88,13 +90,8 @@ class MeanRadiationField:
                 f"source and defined must have shape {self.jBar.shape}, "
                 f"got {source.shape} and {defined.shape}"
             )
-        lam = np.clip(np.where(defined, self.lambda_star, 0.0), 0.0, 1.0)
-        local = lam * np.where(defined, source, 0.0)
-        difference = self.jBar - local
-        clipped = difference < 0.0
-        scale = np.maximum(np.maximum(self.jBar, local), np.finfo(np.float64).tiny)
-        depth = float(np.max(np.where(clipped, -difference / scale, 0.0), initial=0.0))
-        jBar_eff = np.maximum(difference, 0.0)
+        jBar_eff, lam, depth = kernels.effective_field(
+            self.jBar, self.lambda_star, source, defined, NUMPY)
         return MeanRadiationField(
             jBar_eff,
             jBar_external=self.jBar_external,
@@ -103,8 +100,8 @@ class MeanRadiationField:
             lambda_operator=self.lambda_operator,
             inverted=self.inverted,
             metadata={**self.metadata, "ali": True,
-                      "ali_clipped": int(np.count_nonzero(clipped)),
-                      "ali_clip_depth": depth},
+                      "ali_clipped": int(np.count_nonzero(depth)),
+                      "ali_clip_depth": float(np.max(depth, initial=0.0))},
             ali_lambda_star=lam,
         )
 
