@@ -89,7 +89,7 @@ from __future__ import annotations
 import numpy as np
 
 from ..Results.MeanRadiationField import MeanRadiationField
-from .RTSolver import T_CMB, RTSolver
+from .RTSolver import T_CMB, RTSolver, common_width
 from .ShellRays import NucleusBoundary, ShellRayTracer, SortedGrid
 
 
@@ -123,7 +123,7 @@ class SphericalLambdaSolver(RTSolver):
         tracer = self.tracer
 
         states = self.line_states(coma, molecule)
-        sigma = states.sigma_v[order, 0]                # velocity-space width: line-independent
+        sigma = common_width(states, molecule.transitions, name=self.name)[order]
         K, E = states.K[order], states.E[order]         # (ncell, ntrans)
         J_ext = states.J_ext
         nucleus = NucleusBoundary.from_coma(coma, molecule, tracer, grid, sigma, K, E)

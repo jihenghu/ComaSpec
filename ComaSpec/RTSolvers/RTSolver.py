@@ -194,6 +194,30 @@ def line_states(coma, molecule, lines, *, background_temperature=T_CMB):
     )
 
 
+def common_width(states, lines, *, name):
+    """Doppler width `(ncell,)` that all `lines` share; `states` are their `LineStates`.
+
+    Turbulence is a motion of the gas and broadens every line of a molecule by the same velocity.
+    The solvers therefore trace one profile for all lines, and a `ValidationError` is raised if
+    the widths differ. Differences at the level of round-off are accepted.
+    """
+
+    sigma = states.sigma_v
+    differs = np.abs(sigma - sigma[:, :1]) > 1.0e-9 * sigma[:, :1]
+    if np.any(differs):
+        t = int(np.flatnonzero(differs.any(axis=0))[0])
+        cell = int(np.flatnonzero(differs[:, t])[0])
+        first, other = (
+            f"{line.name} ({sigma[cell, i]:.6g} m/s, sigma_v_turb = "
+            f"{getattr(line.line_profile, 'sigma_v_turb', None)})"
+            for i, line in ((0, lines[0]), (t, lines[t])))
+        raise ValidationError(
+            f"{name}: the Doppler width must be the same for all lines of a molecule, but in "
+            f"cell {cell} it differs between {first} and {other}; give every line the same "
+            "sigma_v_turb")
+    return sigma[:, 0]
+
+
 def _check_lines(coma, molecule, lines):
     """Raise the `ValidationError` that names what is missing or out of range, if any."""
 
@@ -265,6 +289,7 @@ __all__ = [
     "LineStates",
     "RTSolver",
     "T_CMB",
+    "common_width",
     "escape_beta",
     "line_state",
     "line_states",

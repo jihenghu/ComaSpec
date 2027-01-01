@@ -80,7 +80,7 @@ from ..Utils.Backend import NUMPY
 from ..Utils.LineTable import method_replaced
 from ..Utils.Validation import ValidationError
 from .NucleusPaths import NucleusPaths, _slices
-from .RTSolver import T_CMB, RTSolver
+from .RTSolver import T_CMB, RTSolver, common_width
 from .ShellRays import NucleusBoundary, ShellRayTracer, SortedGrid, class_method_replaced
 
 #: Absolute floor on ``|dv_los/ds|`` [s^-1]: a direction with no velocity
@@ -188,8 +188,8 @@ class LocalEscapeProbabilitySolver(RTSolver):
     def nucleus_correction(self, coma, molecule, *, workspace=None):
         """``ΔjBar (ncell, ntransition)`` from a radiative nucleus, or `None`.
 
-        The Doppler width of the first line is used for every line: `sigma_v_turb` must be the
-        same for all lines of a molecule.
+        One Doppler width is used for all lines; `sigma_v_turb` that differs between the lines of
+        the molecule raises a `ValidationError`.
         """
 
         if getattr(coma, "nucleus", None) is None or not coma.nucleus.radiative:
@@ -197,7 +197,7 @@ class LocalEscapeProbabilitySolver(RTSolver):
         order = coma.inner_to_outer_indices()
         grid = SortedGrid(coma, order)
         states = self.line_states(coma, molecule)
-        sigma = states.sigma_v[order, 0]
+        sigma = common_width(states, molecule.transitions, name=self.name)[order]
         if self._library_tracer():
             paths = NucleusPaths(self.path_memory_limit) if workspace is None else workspace
             return paths.correction(self.tracer, grid, sigma, states, coma.nucleus, molecule)

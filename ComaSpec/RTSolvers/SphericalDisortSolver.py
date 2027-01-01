@@ -53,7 +53,7 @@ import numpy as np
 from ..Results.MeanRadiationField import MeanRadiationField
 from ..Utils.Constants import c
 from ..Utils.Validation import ValidationError
-from .RTSolver import T_CMB, RTSolver, radiation_temperature
+from .RTSolver import T_CMB, RTSolver, common_width, radiation_temperature
 from .ShellRays import NucleusBoundary, ShellRayTracer, SortedGrid
 
 #: Speed of light in cm/s: DISORT radiances are per wavenumber (cm^-1).
@@ -118,7 +118,7 @@ class SphericalDisortSolver(RTSolver):
                 f"{' ...' if cells.size > 8 else ''}; a DISORT layer cannot emit without "
                 "opacity, so this cross-check does not support inversions"
             )
-        sigma = states.sigma_v[order, 0]
+        sigma = common_width(states, molecule.transitions, name=self.name)[order]
         K, E = states.K[order], states.E[order]
         J_ext = states.J_ext
         nu = np.array([line.nu_ul for line in molecule.transitions])
