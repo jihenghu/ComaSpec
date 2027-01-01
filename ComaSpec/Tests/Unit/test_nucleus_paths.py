@@ -304,3 +304,47 @@ def test_a_nonlte_solve_uses_a_method_replaced_on_its_class(water, monkeypatch):
     assert n_iter == n_reference
     assert_same(changed, reference)
     assert np.max(np.abs(changed - plain)) > 1.0e-7
+
+
+#: Where each input of the paths is found, given the tracer, the grid and the Doppler widths.
+PATH_INPUTS = {
+    "r": lambda tracer, grid, sigma: grid.r,
+    "v": lambda tracer, grid, sigma: grid.v,
+    "rb": lambda tracer, grid, sigma: grid.rb,
+    "sigma": lambda tracer, grid, sigma: sigma,
+    "nodes": lambda tracer, grid, sigma: tracer._legendre_nucleus[0],
+    "weights": lambda tracer, grid, sigma: tracer._legendre_nucleus[1],
+    "x_freq": lambda tracer, grid, sigma: tracer.x_freq,
+    "w_freq": lambda tracer, grid, sigma: tracer.w_freq,
+    "n_sub": lambda tracer, grid, sigma: tracer.n_sub,
+    "surface_nodes": lambda tracer, grid, sigma: tracer._legendre[0],
+    "surface_weights": lambda tracer, grid, sigma: tracer._legendre[1],
+}
+
+
+@pytest.mark.parametrize("name", PATH_INPUTS)
+def test_an_input_changed_in_place_makes_the_paths_again(water, name):
+    """Each input alone. The same arrays are passed again, so a kept reference would change too."""
+
+    coma = coma_of(water, emissivity=0.5)
+    rt = solver()
+    rt.tracer.n_sub = np.array(rt.tracer.n_sub)          # an array as well, to change it in place
+    grid = SortedGrid(coma, coma.inner_to_outer_indices())
+    states = rt.line_states(coma, water)
+    sigma = states.sigma_v[grid.order, 0]
+
+    def term(paths):
+        return paths.correction(rt.tracer, grid, sigma, states, coma.nucleus, water)
+
+    paths = rt.workspace()
+    before = term(paths)
+    assert paths._inputs.keys() == PATH_INPUTS.keys()    # a new input needs an entry above
+    term(paths)
+    assert paths.builds == 1
+
+    value = PATH_INPUTS[name](rt.tracer, grid, sigma)
+    value[...] = 2 if name == "n_sub" else 0.95 * value
+    after = term(paths)
+    assert paths.builds == 2
+    assert_same(after, term(rt.workspace()), 1.0e-15)
+    assert np.max(np.abs(after - before)) > 1.0e-6 * np.max(np.abs(before))
