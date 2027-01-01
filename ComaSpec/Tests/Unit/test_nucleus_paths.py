@@ -14,7 +14,8 @@ from ComaSpec.Populations.PopulationInitializer import LTEInitializer
 from ComaSpec.Rates import (MolecularCollision, RadiativeAbsorption, SpontaneousEmission,
                             StimulatedEmission)
 from ComaSpec.RTSolvers import LocalEscapeProbabilitySolver, NucleusPaths
-from ComaSpec.RTSolvers.ShellRays import ShellRayTracer
+from ComaSpec.RTSolvers.ShellRays import (NucleusBoundary, ShellRayTracer, SortedGrid,
+                                          SurfaceField)
 from ComaSpec.Spectroscopy.Lamda import Lamda
 from ComaSpec.Spectroscopy.WaterCollisionRates import seven_level_collisions
 
@@ -214,3 +215,92 @@ def test_a_replaced_step_is_called_without_the_workspace(water):
     a, b = (s.solve(coma_of(water), water) for s in (plain, counting))
     assert a.converged and counting.steps == b.n_iter
     assert_same(b.population, a.population)
+
+
+def scaled(index, factor):
+    """Replacement for a method that returns a tuple: entry `index` is multiplied by `factor`."""
+
+    def wrap(original):
+        def method(*args, **kwargs):
+            out = list(original(*args, **kwargs))
+            out[index] = factor * out[index]
+            return tuple(out)
+        return method
+    return wrap
+
+
+def then(change):
+    """Replacement that calls the original and returns ``change(result)``."""
+
+    def wrap(original):
+        def method(self, *args, **kwargs):
+            return change(original(self, *args, **kwargs))
+        return method
+    return wrap
+
+
+def with_attribute(name, factor):
+    """Replacement for a method that makes or returns an object: its `name` is multiplied by `factor`."""
+
+    def wrap(original):
+        def method(self, *args, **kwargs):
+            made = original(self, *args, **kwargs)
+            target = self if made is None else made
+            setattr(target, name, factor * getattr(target, name))
+            return made
+        return method
+    return wrap
+
+
+#: Every method that is called for the nucleus term cell by cell, but not for all cells at once.
+CLASS_METHODS = [
+    (ShellRayTracer, "rays", then(lambda rays: {**rays, "weight": 1.5 * rays["weight"]})),
+    (ShellRayTracer, "receiving_nodes", then(lambda y: y + 300.0)),
+    (ShellRayTracer, "profile_path", scaled(0, 2.0)),
+    (ShellRayTracer, "surface_incidence", with_attribute("from_gas", 2.0)),
+    (NucleusBoundary, "__init__", with_attribute("thermal", 0.5)),
+    (NucleusBoundary, "from_coma", with_attribute("albedo", 0.5)),
+    (NucleusBoundary, "intensity", scaled(0, 0.5)),
+    (SurfaceField, "__init__", with_attribute("from_gas", 2.0)),
+    (SurfaceField, "at", scaled(0, 2.0)),
+    (SortedGrid, "velocity", then(lambda v: 1.5 * v)),
+]
+
+
+@pytest.mark.parametrize("cls, name, replacement", CLASS_METHODS,
+                         ids=[f"{cls.__name__}.{name}" for cls, name, _ in CLASS_METHODS])
+def test_a_method_replaced_on_its_class_is_used(water, cls, name, replacement, monkeypatch):
+    coma = coma_of(water, emissivity=0.5, Q=1.0e27)
+    rt = solver()
+    workspace = rt.workspace()
+    plain = rt.nucleus_correction(coma, water, workspace=workspace)
+
+    original = vars(cls)[name]
+    if isinstance(original, classmethod):
+        monkeypatch.setattr(cls, name, classmethod(replacement(original.__func__)))
+    else:
+        monkeypatch.setattr(cls, name, replacement(original))
+    reference = solver(CellByCell).nucleus_correction(coma, water)
+    assert np.max(np.abs(reference - plain)) > 1.0e-4 * np.max(np.abs(plain))
+    assert_same(solver().nucleus_correction(coma, water), reference)
+    # also in the middle of a solve, and a solve that starts now keeps no paths
+    assert_same(rt.nucleus_correction(coma, water, workspace=workspace), reference)
+    assert rt.workspace() is None
+
+    monkeypatch.undo()
+    assert rt.workspace() is not None
+    assert_same(rt.nucleus_correction(coma, water, workspace=workspace), plain, 1.0e-15)
+
+
+def test_a_nonlte_solve_uses_a_method_replaced_on_its_class(water, monkeypatch):
+    def solved(tracer):
+        solution = nonlte(solver(tracer)).solve(coma_of(water, emissivity=0.5), water)
+        assert solution.converged
+        return solution.n_iter, solution.population / solution.population.sum(axis=1, keepdims=True)
+
+    _, plain = solved(ShellRayTracer)
+    monkeypatch.setattr(ShellRayTracer, "profile_path", scaled(0, 2.0)(ShellRayTracer.profile_path))
+    (n_iter, changed), (n_reference, reference) = solved(ShellRayTracer), solved(CellByCell)
+    assert n_iter == n_reference
+    assert_same(changed, reference)
+    assert np.max(np.abs(changed - plain)) > 1.0e-7
