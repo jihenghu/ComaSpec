@@ -376,3 +376,27 @@ def test_a_solver_method_replaced_on_its_class_needs_no_new_keyword(
     replaced = nonlte(solver(cls=rt_class)).solve(coma_of(water, emissivity=0.5), water)
     assert plain.converged and len(calls) == replaced.n_iter == plain.n_iter
     assert_same(replaced.population, plain.population)
+
+
+class OwnWorkspace(LocalEscapeProbabilitySolver):
+    workspace = {"kept by": "the user"}
+
+
+def with_own_workspace(value):
+    rt = solver()
+    rt.workspace = value
+    return rt
+
+
+@pytest.mark.parametrize("make", [
+    lambda: with_own_workspace({"kept by": "the user"}), lambda: with_own_workspace(np.ones(3)),
+    lambda: with_own_workspace(None), lambda: with_own_workspace(lambda: "the user's"),
+    lambda: solver(cls=OwnWorkspace),
+], ids=["dict", "array", "None", "function", "on the class"])
+def test_an_attribute_called_workspace_is_left_to_the_user(water, make):
+    rt = make()
+    value = rt.workspace
+    plain, own = (nonlte(each).solve(coma_of(water), water) for each in (solver(), rt))
+    assert plain.converged and own.n_iter == plain.n_iter
+    assert_same(own.population, plain.population)
+    assert rt.workspace is value

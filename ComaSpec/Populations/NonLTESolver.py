@@ -238,11 +238,12 @@ class NonLTESolver:
     def _workspace(self):
         """``{"workspace": ...}`` for the steps of one solve, empty if it cannot be used."""
 
-        # asked from the class: an object that only forwards attributes to a solver has its own solve
+        # asked from the class: an object that only forwards attributes to a solver has its own solve,
+        # and an attribute of this name on the solver is the user's
         make = getattr(type(self.rt_solver), "workspace", None)
-        if make is None or method_replaced(self, "step", _LIBRARY):
+        if not callable(make) or method_replaced(self, "step", _LIBRARY):
             return {}
-        workspace = self.rt_solver.workspace()
+        workspace = make(self.rt_solver)
         return {} if workspace is None else {"workspace": workspace}
 
     def step(self, coma, molecule, *, floor=None, workspace=None):
