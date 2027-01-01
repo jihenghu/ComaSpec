@@ -52,6 +52,8 @@ under plain Λ-iteration with the default `acceleration="auto"`.
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 
 from ..Results.NonLTESolution import NonLTESolution
@@ -238,7 +240,7 @@ class NonLTESolver:
 
         # asked from the class: an object that only forwards attributes to a solver has its own solve
         make = getattr(type(self.rt_solver), "workspace", None)
-        if make is None or method_replaced(self, "step", NonLTESolver):
+        if make is None or method_replaced(self, "step", _LIBRARY):
             return {}
         workspace = self.rt_solver.workspace()
         return {} if workspace is None else {"workspace": workspace}
@@ -381,5 +383,8 @@ def _positive(value, *, name):
         raise ValidationError(f"{name} must be finite and positive")
     return number
 
+
+#: The method as defined above, to notice one that is replaced on the class itself.
+_LIBRARY = SimpleNamespace(step=NonLTESolver.step)
 
 __all__ = ["NonLTESolver", "ACCELERATIONS", "DEFAULT_FLOOR_FRACTION"]

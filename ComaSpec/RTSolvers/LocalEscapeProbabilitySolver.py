@@ -70,6 +70,8 @@ finite differences in the radial direction, so the solver works on any
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 
 from ..Kernels import EscapeProbability as kernels
@@ -142,7 +144,7 @@ class LocalEscapeProbabilitySolver(RTSolver):
         return NucleusPaths(self.path_memory_limit)
 
     def _replaced(self, name):
-        return method_replaced(self, name, LocalEscapeProbabilitySolver)
+        return method_replaced(self, name, _LIBRARY)
 
     def _library_tracer(self):
         """Whether the rays are traced by `ShellRayTracer` itself, which the kernels reproduce.
@@ -223,5 +225,9 @@ class LocalEscapeProbabilitySolver(RTSolver):
         return (f"{self.name}(n_mu={self.n_mu}, "
                 f"background_temperature={self.background_temperature})")
 
+
+#: The methods as defined above, to notice one that is replaced on the class itself.
+_LIBRARY = SimpleNamespace(solve=LocalEscapeProbabilitySolver.solve,
+                           nucleus_correction=LocalEscapeProbabilitySolver.nucleus_correction)
 
 __all__ = ["LocalEscapeProbabilitySolver"]

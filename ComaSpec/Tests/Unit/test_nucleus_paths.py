@@ -348,3 +348,31 @@ def test_an_input_changed_in_place_makes_the_paths_again(water, name):
     assert paths.builds == 2
     assert_same(after, term(rt.workspace()), 1.0e-15)
     assert np.max(np.abs(after - before)) > 1.0e-6 * np.max(np.abs(before))
+
+
+def old_solve(original):
+    return lambda self, coma, molecule: original(self, coma, molecule)
+
+
+def old_step(original):
+    return lambda self, coma, molecule, *, floor=None: original(self, coma, molecule, floor=floor)
+
+
+@pytest.mark.parametrize("cls, name, old", [
+    (LocalEscapeProbabilitySolver, "solve", old_solve),
+    (LocalEscapeProbabilitySolver, "nucleus_correction", old_solve),
+    (NonLTESolver, "step", old_step),
+], ids=["solve", "nucleus_correction", "step"])
+@pytest.mark.parametrize("rt_class", [LocalEscapeProbabilitySolver, OwnCorrection])
+def test_a_solver_method_replaced_on_its_class_needs_no_new_keyword(
+        water, cls, name, old, rt_class, monkeypatch):
+    """The replacement has the signature of v1.0, and is called in every iteration."""
+
+    plain = nonlte(solver(cls=rt_class)).solve(coma_of(water, emissivity=0.5), water)
+    calls = []
+    replacement = old(vars(cls)[name])
+    monkeypatch.setattr(cls, name,
+                        lambda *args, **kwargs: calls.append(1) or replacement(*args, **kwargs))
+    replaced = nonlte(solver(cls=rt_class)).solve(coma_of(water, emissivity=0.5), water)
+    assert plain.converged and len(calls) == replaced.n_iter == plain.n_iter
+    assert_same(replaced.population, plain.population)
