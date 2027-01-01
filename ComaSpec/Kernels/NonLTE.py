@@ -36,7 +36,8 @@ def relative_change(population, previous, floor, xp):
     """``max |n^{k+1} - n^k| / max(n^{k+1}, n_floor)``; 0 where both `population` and `floor` are 0.
 
     Populations are `(ncell, nlevel)` and not negative, `floor` broadcasts to them. A NaN in either
-    population gives NaN, so that a loop without other checks does not take it for convergence.
+    population gives NaN, so that a loop without other checks does not take it for convergence;
+    only a NaN in `previous` where `population` and `floor` are both 0 counts as 0.
     """
 
     scale = xp.maximum(population, floor)

@@ -168,6 +168,29 @@ def test_the_clip_is_counted_even_if_the_equilibrium_fails(water):
     assert solver.ali_clipped >= 1 and solver.ali_clip_depth > 0.5
 
 
+def test_the_clip_of_a_field_that_returns_itself_is_counted_once(water):
+    class Itself(MeanRadiationField):
+        def accelerated(self, source, defined):
+            self.metadata = {"ali_clipped": 3, "ali_clip_depth": self.depth}
+            return self
+
+    class Solver(LocalEscapeProbabilitySolver):
+        depths = iter([0.5, 0.25])
+
+        def solve(self, coma, molecule, **options):
+            field = super().solve(coma, molecule, **options)
+            own = Itself(field.jBar, lambda_star=field.lambda_star)
+            own.depth = next(self.depths)
+            return own
+
+    solver, coma = nonlte(), coma_of(water)
+    solver.rt_solver = Solver()
+    solver.step(coma, water)
+    assert (solver.ali_clipped, solver.ali_clip_depth) == (3, 0.5)
+    solver.step(coma, water)                     # the count adds up, the depth is the largest
+    assert (solver.ali_clipped, solver.ali_clip_depth) == (6, 0.5)
+
+
 # --- replaced methods ------------------------------------------------------------------
 
 
