@@ -28,7 +28,8 @@ class ComaRecipe:
 
     The profiles, background, nucleus and initializer are copied when the recipe is made and
     again by `build()`, so changing them elsewhere, or solving one coma, does not affect the
-    next. The molecule is shared, not copied. A recipe can be pickled if the objects in it can.
+    next. The molecule is shared, not copied: changing it in place changes every recipe that
+    holds it. A recipe can be pickled if the objects in it can.
     """
 
     ncell: int
@@ -92,8 +93,14 @@ class ComaRecipe:
 
 
 def _copied(settings):
-    return {name: value if name == "molecule" else copy.deepcopy(value)
-            for name, value in settings.items()}
+    copies = {}
+    for name, value in settings.items():
+        try:
+            copies[name] = value if name == "molecule" else copy.deepcopy(value)
+        except Exception as error:
+            raise TypeError(f"a ComaRecipe copies its arguments, and {name} ({type(value).__name__}) "
+                            f"cannot be copied: {error}") from error
+    return copies
 
 
 __all__ = ["ComaRecipe"]
