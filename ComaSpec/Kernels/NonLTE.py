@@ -35,13 +35,14 @@ def relax(previous, equilibrium, w, xp):
 def relative_change(population, previous, floor, xp):
     """``max |n^{k+1} - n^k| / max(n^{k+1}, n_floor)``; 0 where both `population` and `floor` are 0.
 
-    Populations are `(ncell, nlevel)`, `floor` broadcasts to them.
+    Populations are `(ncell, nlevel)` and not negative, `floor` broadcasts to them. A NaN in either
+    population gives NaN, so that a loop without other checks does not take it for convergence.
     """
 
     scale = xp.maximum(population, floor)
-    solved = scale > 0.0
+    solved = scale != 0.0   # not `scale > 0`, which would drop a NaN
     change = xp.abs(population - previous) / xp.where(solved, scale, 1.0)
-    return xp.where(solved, change, 0.0).max()
+    return xp.where(solved, change, 0.0).max(initial=0.0)
 
 
 __all__ = ["effective_field", "relative_change", "relax"]

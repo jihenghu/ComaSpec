@@ -9,6 +9,7 @@ from ComaSpec.Core import make_coma
 from ComaSpec.Core.Molecule import Molecule
 from ComaSpec.Kernels import NonLTE
 from ComaSpec.Populations.NonLTESolver import NonLTESolver, nonlte_update
+from ComaSpec.Populations.PopulationInitializer import LTEInitializer
 from ComaSpec.Rates import (ElectronCollision, MolecularCollision, RadiativeAbsorption,
                             SpontaneousEmission, StimulatedEmission)
 from ComaSpec.Results.MeanRadiationField import MeanRadiationField
@@ -65,6 +66,23 @@ def test_effective_field_keeps_a_nan_visible():
     assert np.isnan(effective[0, 0]) and np.isnan(used[0, 0])
 
 
+def test_the_clip_depth_stays_relative_for_a_very_small_field():
+    _, _, depth = NonLTE.effective_field(np.array([[1.0e-15]]), np.array([[0.5]]), np.array([[4.0e-15]]),
+                                         np.array([[True]]), NUMPY)
+    assert depth[0, 0] == pytest.approx(0.5, rel=1.0e-12)
+
+
+@pytest.mark.parametrize("where", ["population", "previous"])
+def test_relative_change_keeps_a_nan_visible(where):
+    values = {"population": np.array([[1.0, 2.0], [0.0, 0.0]]), "previous": np.array([[1.0, 2.0], [0.0, 0.0]])}
+    floor = np.array([[1.0e-6], [0.0]])
+    assert NonLTE.relative_change(**values, floor=floor, xp=NUMPY) == 0.0
+    none = np.zeros((0, 2))                      # a subclass may measure a part of the cells
+    assert NonLTE.relative_change(none, none, none[:, :1], NUMPY) == 0.0
+    values[where][0, 1] = np.nan
+    assert np.isnan(NonLTE.relative_change(**values, floor=floor, xp=NUMPY))
+
+
 def test_relative_change_uses_the_floor_and_ignores_empty_cells():
     previous = np.array([[8.0, 1.0e-9], [0.0, 0.0]])
     population = np.array([[10.0, 3.0e-9], [0.0, 0.0]])
@@ -103,9 +121,11 @@ def test_the_update_calls_its_functions_in_order():
     assert calls == [("radiation", "old"), ("accelerate", "field", "old"), ("equilibrium", "driving")]
 
 
+@pytest.mark.parametrize("relaxation", [1.0, 0.6])
 @pytest.mark.parametrize("acceleration", ["ali", "none"])
-def test_a_step_is_the_equilibrium_in_the_field_of_the_old_populations(water, acceleration):
-    solver, coma, reference = nonlte(acceleration=acceleration), coma_of(water), coma_of(water)
+def test_a_step_is_the_equilibrium_in_the_field_of_the_old_populations(water, acceleration, relaxation):
+    solver = nonlte(acceleration=acceleration, relaxation=relaxation)
+    coma, reference = coma_of(water), coma_of(water)
     field, _ = solver.step(coma, water)
 
     rt = LocalEscapeProbabilitySolver()
@@ -116,7 +136,8 @@ def test_a_step_is_the_equilibrium_in_the_field_of_the_old_populations(water, ac
         S, defined = source_function(reference, water)
         lam = np.where(defined, old.lambda_star, 0.0)
         old = MeanRadiationField(np.maximum(old.jBar - lam * S, 0.0), ali_lambda_star=lam)
-    expected = solver.se_solver.solve(reference, water, old)
+    expected = ((1.0 - relaxation) * reference.population
+                + relaxation * solver.se_solver.solve(reference, water, old))
     assert np.allclose(coma.population, expected, rtol=1.0e-12, atol=0.0)
 
 
@@ -127,6 +148,24 @@ def test_relaxation_and_acceleration_do_not_change_the_solution(water):
     n_tot = reference.sum(axis=1, keepdims=True)
     for solution in solutions[1:]:
         assert np.max(np.abs(solution.population - reference) / n_tot) < 1.0e-6
+
+
+def test_the_clip_is_counted_even_if_the_equilibrium_fails(water):
+    class Clipped(LocalEscapeProbabilitySolver):
+        def solve(self, coma, molecule, **options):
+            field = super().solve(coma, molecule, **options)
+            field.jBar[0, 0] = 0.0               # below Lambda* S: the clip binds
+            return field
+
+    def fail(coma, molecule, driving):
+        raise RuntimeError("no equilibrium")
+
+    solver, coma = nonlte(acceleration="ali"), coma_of(water)
+    solver.rt_solver, solver.se_solver.solve = Clipped(), fail
+    LTEInitializer().apply(coma, water)          # the ground state has no source function to remove
+    with pytest.raises(RuntimeError, match="no equilibrium"):
+        solver.step(coma, water)
+    assert solver.ali_clipped >= 1 and solver.ali_clip_depth > 0.5
 
 
 # --- replaced methods ------------------------------------------------------------------

@@ -283,17 +283,17 @@ class NonLTESolver:
             if self.applied_acceleration(field) != "ali":
                 return field
             # S_old: the source functions of the populations the field was made from
-            return field.accelerated(*source_function(coma, molecule))
+            driving = field.accelerated(*source_function(coma, molecule))
+            self.ali_clipped = getattr(self, "ali_clipped", 0) + driving.metadata["ali_clipped"]
+            self.ali_clip_depth = max(getattr(self, "ali_clip_depth", 0.0),
+                                      driving.metadata["ali_clip_depth"])
+            return driving
 
-        equilibrium, field, driving = nonlte_update(
+        equilibrium, field, _ = nonlte_update(
             previous,
             radiation=lambda _: self.rt_solver.solve(coma, molecule, **extra),
             accelerate=accelerate,
             equilibrium=lambda driving: self.se_solver.solve(coma, molecule, driving))
-        if driving is not field:
-            self.ali_clipped = getattr(self, "ali_clipped", 0) + driving.metadata["ali_clipped"]
-            self.ali_clip_depth = max(getattr(self, "ali_clip_depth", 0.0),
-                                      driving.metadata["ali_clip_depth"])
         updated = self.relax(previous, equilibrium)
         self.accept(coma, updated)
         return field, self.residual(coma.population, previous, floor)
