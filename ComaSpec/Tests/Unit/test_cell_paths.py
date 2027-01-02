@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import sys
+from types import SimpleNamespace
+from unittest.mock import Mock
 
 import numpy as np
 import pytest
@@ -281,6 +283,41 @@ def test_a_class_method_of_v1_0_installed_during_the_iteration_is_called(water, 
         nucleus_case(water, "black", Q=1.0e26, ncell=8), water) for c in (lambda s: None, change)]
     assert results[0].n_iter == results[1].n_iter > 2
     assert_same(results[1].population, results[0].population)
+
+
+class ForwardingAll:
+    """Passes everything on to a solver, `solve` included."""
+
+    def __init__(self, inner):
+        self.inner = inner
+
+    def __getattr__(self, name):
+        return getattr(self.inner, name)
+
+
+class SolveAssigned:
+    def __init__(self, inner):
+        self.solve = lambda coma, molecule: inner.solve(coma, molecule)
+
+
+class Slots:
+    """No `__dict__` either."""
+
+    __slots__ = ("solve",)
+
+    def __init__(self, inner):
+        self.solve = inner.solve
+
+
+@pytest.mark.parametrize("cls", [SphericalLambdaSolver, LocalEscapeProbabilitySolver])
+@pytest.mark.parametrize("wrap", [ForwardingAll, SolveAssigned, Slots, lambda rt: Mock(wraps=rt),
+                                  lambda rt: SimpleNamespace(solve=rt.solve)],
+                         ids=["forwarding", "assigned", "slots", "mock", "namespace"])
+def test_a_solver_object_without_solve_on_its_class(water, cls, wrap):
+    plain, wrapped = (nonlte(rt).solve(nucleus_case(water, "black", Q=1.0e26, ncell=6), water)
+                      for rt in (solver(cls=cls), wrap(solver(cls=cls))))
+    assert plain.converged and wrapped.n_iter == plain.n_iter
+    assert_same(wrapped.population, plain.population)
 
 
 # --- the crossings ---------------------------------------------------------------------

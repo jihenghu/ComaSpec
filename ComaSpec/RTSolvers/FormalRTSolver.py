@@ -116,14 +116,21 @@ class FormalRTSolver(ABC):
                      + abs(self.velocity_offset))
 
     def _reach(self, coma, molecule, lines):
-        """`velocity_reach`, with the lines that are not the molecule's own if the method takes them."""
+        """`velocity_reach`, with the lines that are not the molecule's own if the method takes them.
+
+        A method of a user with the signature of v1.1 is called as in v1.1, and so is one whose
+        signature cannot be read. A wrapper that takes ``**kwargs`` must pass `lines` on.
+        """
 
         own = {id(line) for line in molecule.transitions}
         others = [line for line in lines if id(line) not in own]
         if others:
             try:
-                inspect.signature(self.velocity_reach).bind(coma, molecule, lines=others)
-            except (TypeError, ValueError):       # a method of a user with the signature of v1.1
+                # its own signature, and the one it shows if it was made with `functools.wraps`
+                for follow in (False, True):
+                    inspect.signature(self.velocity_reach, follow_wrapped=follow).bind(
+                        coma, molecule, lines=others)
+            except (TypeError, ValueError):
                 others = []
         return self.velocity_reach(coma, molecule, **({"lines": others} if others else {}))
 

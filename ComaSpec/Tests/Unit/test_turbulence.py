@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import functools
 from dataclasses import replace
 
 import numpy as np
@@ -136,7 +137,15 @@ def test_lines_that_are_not_the_molecules_own_count_for_the_reach():
     replaced = SphericalFormalSolver()
     replaced.velocity_reach = lambda coma, molecule: 2.0e3
     thermal = SphericalFormalSolver().intensity(coma, molecule, [own], b, nu)[0]
-    for solver in (Own(), replaced):
+    wrapped = SphericalFormalSolver()
+    original = wrapped.velocity_reach
+
+    @functools.wraps(original)                   # shows the signature of the original
+    def reach(coma, molecule):
+        return original(coma, molecule)
+
+    wrapped.velocity_reach = reach
+    for solver in (Own(), replaced, wrapped):
         for mine in (own, copy.deepcopy(own)):
             assert np.allclose(solver.intensity(coma, molecule, [mine], b, nu)[0], thermal, rtol=1e-6)
         solver.intensity(coma, molecule, [line], b, nu)          # its own reach, no error

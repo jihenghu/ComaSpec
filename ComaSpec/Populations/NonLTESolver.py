@@ -270,9 +270,9 @@ class NonLTESolver:
     def _step_methods(self):
         """The solver and the functions that receive the workspace, to notice a replaced one."""
 
-        rt_solver = self.rt_solver
-        return (rt_solver, getattr(rt_solver, "__dict__", {}).get("solve"), type(rt_solver).solve,
-                vars(self).get("step"), type(self).step)
+        rt_solver = self.rt_solver       # its class need not define `solve`, e.g. if it forwards to a solver
+        return (rt_solver, getattr(rt_solver, "__dict__", {}).get("solve"),
+                getattr(type(rt_solver), "solve", None), vars(self).get("step"), type(self).step)
 
     def step(self, coma, molecule, *, floor=None, workspace=None):
         """Run one RT → SE → update cycle; return `(radiation_field, residual)`.
