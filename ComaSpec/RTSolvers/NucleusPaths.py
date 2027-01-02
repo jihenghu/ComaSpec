@@ -65,13 +65,19 @@ class NucleusPaths:
 
     # --- making and keeping the paths ------------------------------------------------
 
-    def _update(self, tracer, grid, sigma, reflecting):
+    def _gather(self, tracer, grid, sigma, reflecting):
+        """Everything the paths are made from, by name."""
+
         nodes, weights = tracer._legendre_nucleus
         inputs = {"r": grid.r, "v": grid.v, "rb": grid.rb, "sigma": sigma, "nodes": nodes,
                   "weights": weights, "x_freq": tracer.x_freq, "w_freq": tracer.w_freq,
                   "n_sub": tracer.n_sub}
         if reflecting:
             inputs["surface_nodes"], inputs["surface_weights"] = tracer._legendre
+        return inputs
+
+    def _update(self, tracer, grid, sigma, reflecting):
+        inputs = self._gather(tracer, grid, sigma, reflecting)
         old = self._inputs
         if old is not None and old.keys() == inputs.keys() and all(
                 np.array_equal(old[name], inputs[name]) for name in inputs):
@@ -130,9 +136,7 @@ class NucleusPaths:
                                   given["r"], given["v"], given["sigma"][shells], NUMPY)
         index = fraction = None
         if "surface_nodes" in given:
-            position = (y - self._y[0]) / (self._y[1] - self._y[0])
-            index = np.clip(np.floor(position).astype(int), 0, self._y.size - 2)
-            fraction = np.clip(position - index, 0.0, 1.0)
+            index, fraction = self._surface_position(y)
         return D, weight, index, fraction
 
     # --- a reflecting nucleus: what reaches its surface ---------------------------------
@@ -146,6 +150,13 @@ class NucleusPaths:
             span = np.max(np.abs(given["v"])) + 6.0 * np.max(given["sigma"])
             step = 0.25 * np.min(given["sigma"])
             self._y = np.linspace(-span, span, int(np.ceil(2.0 * span / step)) + 1)
+
+    def _surface_position(self, y):
+        """Index and fraction of the velocities `y` in the surface table, for `interpolate`."""
+
+        position = (y - self._y[0]) / (self._y[1] - self._y[0])
+        index = np.clip(np.floor(position).astype(int), 0, self._y.size - 2)
+        return index, np.clip(position - index, 0.0, 1.0)
 
     def _make_surface(self, points):
         given = self._inputs

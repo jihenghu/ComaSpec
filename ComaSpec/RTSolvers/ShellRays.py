@@ -111,7 +111,8 @@ class ShellRayTracer:
             s_c - np.sqrt(np.maximum(R_N**2 - b2, 0.0)),
             s_c + np.sqrt(np.maximum(R_out**2 - b2, 0.0)),
         )
-        return {"eta": eta, "weight": weight, "s_c": s_c, "b2": b2, "s_end": s_end, "r_i": r_i}
+        return {"eta": eta, "weight": weight, "s_c": s_c, "b2": b2, "s_end": s_end, "r_i": r_i,
+                "hits": hits}
 
     @staticmethod
     def observer_rays(grid, impact_parameter, distance=None):
@@ -262,6 +263,41 @@ class ShellRayTracer:
         return SurfaceField(y_grid, from_gas, from_background, via)
 
 
+def crossed_shells(rb, rays):
+    """The shell crossings of `ShellRayTracer.rays` or `observer_rays`: `(ray, shell, s_a, s_b, table)`.
+
+    The first four have one entry per crossing: the ray, the shell (inside out) and the
+    distances from the receiving point between which the ray is in it. Crossings are ordered by
+    ray, then outwards along the ray. `table (nray, nslot)` holds the crossings of each ray,
+    filled up with the number of crossings. All depend on the grid and the rays only.
+    """
+
+    r_i, b, hits = rays["r_i"], np.sqrt(rays["b2"])[:, None], rays["hits"][:, None]
+    half_chord = lambda R: np.sqrt(np.maximum((R - b) * (R + b), 0.0))
+    closest = rays["s_c"][:, None]                         # negative on a ray that starts outwards
+    half = half_chord(rb)                                  # half chord inside each boundary
+    half_in = half_chord(np.minimum(rb, r_i))              # not beyond the receiving point
+    entered = rb[1:] > b                                   # the shell reaches down to the ray
+    passed = rb[:-1] > b                                   # and the ray continues inside it
+    # inwards, to the inner boundary of the shell, or through to its far side
+    near_a = np.maximum(closest - half_in[:, 1:], 0.0)
+    near_b = np.where(passed, np.maximum(closest - half_in[:, :-1], 0.0), closest + half[:, 1:])
+    near = entered & (near_b > near_a)          # shells behind the receiving point have length zero
+    # outwards again, unless the ray ended on the nucleus
+    far_a, far_b = np.maximum(closest + half[:, :-1], 0.0), closest + half[:, 1:]
+    far = passed & ~hits & (far_b > far_a)
+
+    ncell = rb.size - 1
+    along = np.concatenate([np.arange(ncell)[::-1], np.arange(ncell)])
+    ray, slot = np.nonzero(np.concatenate([near[:, ::-1], far], axis=1))
+    s_a = np.concatenate([near_a[:, ::-1], far_a], axis=1)[ray, slot]
+    s_b = np.concatenate([near_b[:, ::-1], far_b], axis=1)[ray, slot]
+    position = np.arange(ray.size) - np.searchsorted(ray, ray)
+    table = np.full((b.size, int(position.max()) + 1), ray.size)
+    table[ray, position] = np.arange(ray.size)
+    return ray, along[slot], s_a, s_b, table
+
+
 class NucleusBoundary:
     """What a radiative nucleus sends into the coma, transition by transition.
 
@@ -340,12 +376,12 @@ class SortedGrid:
         return np.interp(R, self.r, self.v)
 
 
-#: The methods whose work `NucleusPaths` and `SphericalFormalSolver` do with kernels, without
-#: calling them, as defined above. A method used for the nucleus term cell by cell, or for the
-#: formal solution crossing by crossing, belongs in this list.
+#: The methods whose work `NucleusPaths`, `CellPaths` and `SphericalFormalSolver` do with kernels, mostly
+#: without calling them, as defined above. A method used for the nucleus term or the Λ operator
+#: cell by cell, or for the formal solution, belongs in this list.
 _LIBRARY_METHODS = [
     (cls, name, vars(cls)[name]) for cls, names in (
-        (ShellRayTracer, ("rays", "receiving_nodes", "profile_path", "surface_incidence",
+        (ShellRayTracer, ("nucleus_rays", "rays", "receiving_nodes", "profile_path", "surface_incidence",
                           "observer_rays", "transfer")),
         (NucleusBoundary, ("__init__", "from_coma", "intensity")),
         (SurfaceField, ("__init__", "at")),
@@ -370,4 +406,4 @@ def library_tracer(tracer):
 
 
 __all__ = ["NucleusBoundary", "ShellRayTracer", "SortedGrid", "SurfaceField",
-           "class_method_replaced", "library_tracer"]
+           "class_method_replaced", "crossed_shells", "library_tracer"]

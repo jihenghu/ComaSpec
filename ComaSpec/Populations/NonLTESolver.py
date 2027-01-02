@@ -211,10 +211,12 @@ class NonLTESolver:
         field = None
         residual = float("inf")
         converged = False
-        extra = self._workspace()
+        extra, methods = self._workspace(), self._step_methods()
 
         for _ in range(self.max_iter):
-            field, residual = self.step(coma, molecule, floor=floor, **extra)
+            # a `solve` or `step` replaced during the iteration may not take the keyword
+            unchanged = all(a is b for a, b in zip(methods, self._step_methods()))
+            field, residual = self.step(coma, molecule, floor=floor, **(extra if unchanged else {}))
             history.append(residual)
             if residual <= self.tolerance:
                 converged = True
@@ -264,6 +266,13 @@ class NonLTESolver:
             return {}
         workspace = make(self.rt_solver)
         return {} if workspace is None else {"workspace": workspace}
+
+    def _step_methods(self):
+        """The solver and the functions that receive the workspace, to notice a replaced one."""
+
+        rt_solver = self.rt_solver       # its class need not define `solve`, e.g. if it forwards to a solver
+        return (rt_solver, getattr(rt_solver, "__dict__", {}).get("solve"),
+                getattr(type(rt_solver), "solve", None), vars(self).get("step"), type(self).step)
 
     def step(self, coma, molecule, *, floor=None, workspace=None):
         """Run one RT → SE → update cycle; return `(radiation_field, residual)`.

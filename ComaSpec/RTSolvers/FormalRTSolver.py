@@ -33,6 +33,7 @@ of sight, positive away from the observer (red-shifted) — the Doppler offset
 
 from __future__ import annotations
 
+import inspect
 from abc import ABC, abstractmethod
 
 import numpy as np
@@ -99,18 +100,39 @@ class FormalRTSolver(ABC):
         return [line for line in molecule.transitions
                 if line.nu_ul * (1.0 - reach / c) <= hi and line.nu_ul * (1.0 + reach / c) >= lo]
 
-    def velocity_reach(self, coma, molecule):
+    def velocity_reach(self, coma, molecule, lines=()):
         """Largest ``|y|`` [m s^-1] at which a line still emits: outflow, wings, offset.
 
-        The wings are those of the widest line of the molecule, turbulence included.
+        The wings are those of the widest line of the molecule and of `lines`, turbulence included.
+        They are cut at `PROFILE_REACH` widths. For an extremely thick line, with an optical depth
+        of about 1e6, the gas is still visible there: the cut costs up to about 1.4 % of the peak.
         """
 
         turbulence = max((getattr(line.line_profile, "sigma_v_turb", 0.0) or 0.0
-                          for line in molecule.transitions), default=0.0)
+                          for line in [*molecule.transitions, *lines]), default=0.0)
         sigma = GaussianLineProfile.sigma_v(T=coma.gas_temperature, mass=molecule.mass,
                                             sigma_v_turb=turbulence)
         return float(np.max(np.abs(coma.radial_velocity)) + PROFILE_REACH * np.max(sigma)
                      + abs(self.velocity_offset))
+
+    def _reach(self, coma, molecule, lines):
+        """`velocity_reach`, with the lines that are not the molecule's own if the method takes them.
+
+        A method of a user with the signature of v1.1 is called as in v1.1, and so is one whose
+        signature cannot be read. A wrapper that takes ``**kwargs`` must pass `lines` on.
+        """
+
+        own = {id(line) for line in molecule.transitions}
+        others = [line for line in lines if id(line) not in own]
+        if others:
+            try:
+                # its own signature, and the one it shows if it was made with `functools.wraps`
+                for follow in (False, True):
+                    inspect.signature(self.velocity_reach, follow_wrapped=follow).bind(
+                        coma, molecule, lines=others)
+            except (TypeError, ValueError):
+                others = []
+        return self.velocity_reach(coma, molecule, **({"lines": others} if others else {}))
 
     def sample_velocity(self, line, nu):
         """Velocity-space frequency ``y = c (nu/nu_ul - 1) + Δv`` of `line` at `nu` [m s^-1]."""

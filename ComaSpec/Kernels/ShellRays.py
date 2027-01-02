@@ -1,4 +1,5 @@
-"""Kernels of the rays through spherical shells: between the cells and the nucleus, and to an observer.
+"""Kernels of the rays through spherical shells: between the cells and the nucleus, to an observer, and
+from everywhere to a cell.
 
 **Cells and nucleus.** A ray from a cell to the nucleus only goes inwards, and a ray that leaves the nucleus
 surface only goes outwards, so each crosses every shell at most once. All rays therefore fit
@@ -9,10 +10,14 @@ profile average along a piece are those of `RTSolvers/ShellRays.py`.
 **Observer.** A line of sight passes most shells twice, before and after its point of closest
 approach, and misses the shells inside that point. Which shells it crosses follows from the grid
 and the impact parameters alone, so the caller lists the crossings once (`crossed_shells` in
-`RTSolvers/SphericalFormalSolver.py`) and the kernels work on that list, `(ncross, ...)`.
+`RTSolvers/ShellRays.py`) and the kernels work on that list, `(ncross, ...)`.
 
-Everything here but `nucleus_correction`, `surface_field`, `interpolate` and `ray_intensity` is
-independent of the level populations.
+**All directions at a cell**, for the Λ operator: the same list of crossings, for the rays that arrive at
+one cell. Each line is transferred alone, so the pieces of a crossing are summed first: `K` and `E`
+are constant in a shell, and the sum is exact. Two crossings of one shell stay separate.
+
+Independent of the level populations are the directions, the pieces, the projected velocity and the
+profiles.
 """
 
 from __future__ import annotations
@@ -112,8 +117,8 @@ def piece_profile(u, ds, y, sigma_v, xp):
     """``<phi_v> Δs`` of every piece, `(ncross, npiece, ny)`: the average of `shell_profile`, not summed.
 
     `u (ncross, npiece + 1)` is the projected velocity at the ends of the pieces, which neighbours
-    share, `ds (ncross, npiece)` their lengths, `y (ny,)` the velocities at which the profile is
-    wanted and `sigma_v (ncross,)` the width in the crossed shell.
+    share, `ds (ncross, npiece)` their lengths, `y` the velocities at which the profile is wanted,
+    `(ny,)` or for each crossing `(ncross, 1, ny)`, and `sigma_v (ncross,)` the width in the crossed shell.
     """
 
     width = sigma_v[:, None, None]
@@ -183,6 +188,68 @@ def surface_field(D, K, E, weight, xp):
             xp.sum(w * xp.exp(-tau[:, :, -1]), axis=0))
 
 
+def surface_coupling(D, K, weight, xp):
+    """Share of each shell's source function in ``F_in/pi`` at the nucleus surface, `(ny, nshell, nline)`.
+
+    ``Σ_rays w e^{-τ_before} (1 - e^{-Δτ})`` with the arguments of `surface_field`, whose part from the
+    gas is the sum over the shells of this times ``S = E/K``.
+    """
+
+    dtau = D[..., None] * K
+    before = xp.cumsum(dtau, axis=2) - dtau
+    return xp.sum(weight[:, None, None, None] * xp.exp(-before) * -xp.expm1(-dtau), axis=0)
+
+
+def lambda_row(D, K, E, weight, shell, table, slot, freq_weight, nshell, xp):
+    """What the gas sends to one cell, averaged over directions and the profile, for each line alone.
+
+    `D (ncross, ny)` is ``<phi_v> Δs`` of each crossing, `K` and `E` `(ncross, nline)` the opacity and
+    emission there, `weight (ncross,)` the weight of its ray and `shell (ncross,)` its shell. `table`
+    is that of `ray_intensity`; `slot (ncross,)` are the positions of the crossings in the
+    flattened table. `K` must not be negative, as `line_states` ensures. Returns
+
+    * ``Σ w Σ_y w_y e^{-τ_before} E D beta(Δτ)``, `(nline,)`, which needs no division by `K`;
+    * the row of Λ, ``Σ w Σ_y w_y e^{-τ_before} (1 - e^{-Δτ})`` of each shell, `(nshell, nline)`;
+    * ``e^{-τ_total}`` of each ray, `(nray, nline, ny)`.
+    """
+
+    nray, nslot = table.shape
+    _, ny = D.shape
+    nline = K.shape[1]
+    path = D[:, None, :]
+    dtau = path * K[:, :, None]
+    along = xp.take(xp.concatenate([dtau, xp.zeros((1, nline, ny))], axis=0), table, axis=0)
+    tau = xp.cumsum(along, axis=1)
+    before = xp.take((tau - along).reshape((nray * nslot, nline, ny)), slot, axis=0)
+    # (1 - e^{-Δτ}) = K D beta(Δτ): one factor serves the emission and the coupling
+    share = weight[:, None] * ((xp.exp(-before) * path * escape_beta(dtau, xp)) @ freq_weight)
+    coupling = xp.add_at((K * share).swapaxes(0, 1), shell, nshell).swapaxes(0, 1)
+    return xp.sum(E * share, axis=0), coupling, xp.exp(-tau[:, -1])
+
+
+def ray_average(intensity, weight, freq_weight, xp):
+    """``Σ_rays w Σ_y w_y I``, `(nline,)`, of `intensity (nray, nline, ny)`."""
+
+    return xp.sum(weight[:, None] * (intensity @ freq_weight), axis=0)
+
+
+def reflected_coupling(reach, index, fraction, coupling, xp):
+    """Row of Λ by way of the nucleus surface, `(nshell, nline)`, before the factor ``1 - epsilon``.
+
+    `reach (nray, nline, ny)` is ``w w_y e^{-τ}`` of the rays that end on the nucleus, `coupling
+    (npoint, nshell, nline)` the table of `surface_coupling`, read at `index` and `fraction`
+    `(nray, ny)` as by `interpolate`. The weights are collected on the points of the table first.
+    """
+
+    nline = reach.shape[1]
+    values = reach.swapaxes(0, 1).reshape((nline, -1))
+    index, fraction = index.reshape(-1), fraction.reshape(-1)
+    npoint = coupling.shape[0]
+    on_points = (xp.add_at(values * (1.0 - fraction), index, npoint)
+                 + xp.add_at(values * fraction, index + 1, npoint))
+    return xp.einsum("ty,yst->st", on_points, coupling)
+
+
 def interpolate(table, index, fraction, xp):
     """Linear interpolation between the rows `index` and `index + 1` of `table (ny, nline)`."""
 
@@ -190,6 +257,6 @@ def interpolate(table, index, fraction, xp):
     return xp.take(table, index, axis=0) * (1.0 - f) + xp.take(table, index + 1, axis=0) * f
 
 
-__all__ = ["interpolate", "inward_pieces", "nucleus_correction", "nucleus_directions",
-           "outward_pieces", "piece_profile", "projected_velocity", "ray_intensity", "shell_profile",
-           "surface_field"]
+__all__ = ["interpolate", "inward_pieces", "lambda_row", "nucleus_correction", "nucleus_directions",
+           "outward_pieces", "piece_profile", "projected_velocity", "ray_average", "ray_intensity",
+           "reflected_coupling", "shell_profile", "surface_coupling", "surface_field"]
