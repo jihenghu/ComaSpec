@@ -68,11 +68,7 @@ class SphericalFormalSolver(FormalRTSolver):
 
         boundary = self.boundary_intensity(coma, rays["hits"], nu)     # (nray, nnu)
         intensity = boundary.copy()
-        own = {id(line) for line in molecule.transitions}
-        others = [line for line in lines if id(line) not in own]
-        # without the third argument if it is not needed: a subclass may not take it
-        reach = (self.velocity_reach(coma, molecule, others) if others
-                 else self.velocity_reach(coma, molecule))
+        reach = self._reach(coma, molecule, lines)
         y = np.stack([self.sample_velocity(line, nu) for line in lines])   # (nline, nnu)
         integrate = self._integrate if library_tracer(self.tracer) else self._integrate_by_tracer
         integrate(grid, rays, sigma, K, E, y, reach, boundary, intensity)

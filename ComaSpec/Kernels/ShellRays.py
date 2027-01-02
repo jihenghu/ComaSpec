@@ -13,8 +13,8 @@ and the impact parameters alone, so the caller lists the crossings once (`crosse
 `RTSolvers/ShellRays.py`) and the kernels work on that list, `(ncross, ...)`.
 
 **All directions at a cell**, for the Λ operator: the same list of crossings, for the rays that arrive at
-one cell. Each line is transferred alone, so the pieces of a shell are summed first: `K` and `E`
-are constant in a shell, and the sum is exact.
+one cell. Each line is transferred alone, so the pieces of a crossing are summed first: `K` and `E`
+are constant in a shell, and the sum is exact. Two crossings of one shell stay separate.
 
 Independent of the level populations are the directions, the pieces, the projected velocity and the
 profiles.
@@ -206,7 +206,7 @@ def lambda_row(D, K, E, weight, shell, table, slot, freq_weight, nshell, xp):
     `D (ncross, ny)` is ``<phi_v> Δs`` of each crossing, `K` and `E` `(ncross, nline)` the opacity and
     emission there, `weight (ncross,)` the weight of its ray and `shell (ncross,)` its shell. `table`
     is that of `ray_intensity`; `slot (ncross,)` are the positions of the crossings in the
-    flattened table. Returns
+    flattened table. `K` must not be negative, as `line_states` ensures. Returns
 
     * ``Σ w Σ_y w_y e^{-τ_before} E D beta(Δτ)``, `(nline,)`, which needs no division by `K`;
     * the row of Λ, ``Σ w Σ_y w_y e^{-τ_before} (1 - e^{-Δτ})`` of each shell, `(nshell, nline)`;

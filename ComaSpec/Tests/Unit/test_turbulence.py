@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import copy
 from dataclasses import replace
 
 import numpy as np
@@ -128,5 +129,15 @@ def test_lines_that_are_not_the_molecules_own_count_for_the_reach():
         def velocity_reach(self, coma, molecule):
             return super().velocity_reach(coma, molecule)
 
-    a, b = (cls().intensity(coma, molecule, [own], b, nu)[0] for cls in (Own, SphericalFormalSolver))
-    assert np.array_equal(a, b)
+    class Keywords(SphericalFormalSolver):
+        def velocity_reach(self, coma, molecule, **options):
+            return super().velocity_reach(coma, molecule, **options)
+
+    replaced = SphericalFormalSolver()
+    replaced.velocity_reach = lambda coma, molecule: 2.0e3
+    thermal = SphericalFormalSolver().intensity(coma, molecule, [own], b, nu)[0]
+    for solver in (Own(), replaced):
+        for mine in (own, copy.deepcopy(own)):
+            assert np.allclose(solver.intensity(coma, molecule, [mine], b, nu)[0], thermal, rtol=1e-6)
+        solver.intensity(coma, molecule, [line], b, nu)          # its own reach, no error
+    assert np.array_equal(Keywords().intensity(coma, molecule, [line], b, nu)[0], expected)

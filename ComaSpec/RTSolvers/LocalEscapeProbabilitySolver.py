@@ -157,7 +157,7 @@ class LocalEscapeProbabilitySolver(RTSolver):
                 states.K[:, lines], states.E[:, lines], states.J_ext[lines], gradient,
                 self.mu_weights, NUMPY)
 
-        if workspace is None:
+        if workspace is None or self._replaced("nucleus_correction"):
             nucleus_term = self.nucleus_correction(coma, molecule)
         else:
             nucleus_term = self.nucleus_correction(coma, molecule, workspace=workspace)

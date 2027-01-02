@@ -33,6 +33,7 @@ of sight, positive away from the observer (red-shifted) — the Doppler offset
 
 from __future__ import annotations
 
+import inspect
 from abc import ABC, abstractmethod
 
 import numpy as np
@@ -113,6 +114,18 @@ class FormalRTSolver(ABC):
                                             sigma_v_turb=turbulence)
         return float(np.max(np.abs(coma.radial_velocity)) + PROFILE_REACH * np.max(sigma)
                      + abs(self.velocity_offset))
+
+    def _reach(self, coma, molecule, lines):
+        """`velocity_reach`, with the lines that are not the molecule's own if the method takes them."""
+
+        own = {id(line) for line in molecule.transitions}
+        others = [line for line in lines if id(line) not in own]
+        if others:
+            try:
+                inspect.signature(self.velocity_reach).bind(coma, molecule, lines=others)
+            except (TypeError, ValueError):       # a method of a user with the signature of v1.1
+                others = []
+        return self.velocity_reach(coma, molecule, **({"lines": others} if others else {}))
 
     def sample_velocity(self, line, nu):
         """Velocity-space frequency ``y = c (nu/nu_ul - 1) + Δv`` of `line` at `nu` [m s^-1]."""

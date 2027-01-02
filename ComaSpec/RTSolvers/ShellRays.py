@@ -381,7 +381,7 @@ class SortedGrid:
 #: cell by cell, or for the formal solution, belongs in this list.
 _LIBRARY_METHODS = [
     (cls, name, vars(cls)[name]) for cls, names in (
-        (ShellRayTracer, ("rays", "receiving_nodes", "profile_path", "surface_incidence",
+        (ShellRayTracer, ("nucleus_rays", "rays", "receiving_nodes", "profile_path", "surface_incidence",
                           "observer_rays", "transfer")),
         (NucleusBoundary, ("__init__", "from_coma", "intensity")),
         (SurfaceField, ("__init__", "at")),

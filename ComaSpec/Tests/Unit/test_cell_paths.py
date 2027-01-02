@@ -8,11 +8,12 @@ import numpy as np
 import pytest
 
 from ComaSpec.Core import Nucleus
-from ComaSpec.RTSolvers import SphericalLambdaSolver
+from ComaSpec.RTSolvers import LocalEscapeProbabilitySolver, SphericalLambdaSolver
 from ComaSpec.RTSolvers.CellPaths import CellPaths
 from ComaSpec.RTSolvers.ShellRays import ShellRayTracer, SortedGrid, crossed_shells
 from ComaSpec.Tests.Unit.test_nucleus_paths import (CLASS_METHODS, PATH_INPUTS, CellByCell,
-                                                    assert_same, coma_of, nonlte, old_solve, water)
+                                                    assert_same, coma_of, nonlte, old_solve, old_step,
+                                                    water)
 from ComaSpec.Tests.Unit.test_rt_solvers import hubble_coma, three_level_molecule
 
 paths_module = sys.modules[CellPaths.__module__]
@@ -206,6 +207,80 @@ def test_a_method_replaced_on_its_class_is_used(water, cls, name, replacement, m
     assert np.max(np.abs(reference.jBar / plain.jBar - 1.0)) > 1.0e-5
     # also in the middle of a solve
     assert np.array_equal(rt.solve(coma, water, workspace=workspace).jBar, reference.jBar)
+
+
+def test_replaced_nucleus_rays_are_used(water, monkeypatch):
+    coma = nucleus_case(water, "black", Q=1.0e25)
+    plain = solver().solve(coma, water).jBar
+    monkeypatch.setattr(ShellRayTracer, "nucleus_rays", property(lambda self: slice(0, 0)))
+    changed, reference = (solver(t).solve(coma, water).jBar for t in (ShellRayTracer, CellByCell))
+    assert np.array_equal(changed, reference)
+    assert np.max(np.abs(changed / plain - 1.0)) > 0.1
+
+
+def replace_during(nonlte_solver, change):
+    """Call `change(nonlte_solver)` after the second iteration."""
+
+    calls, original = [], nonlte_solver.accept
+
+    def accept(coma, population):
+        original(coma, population)
+        calls.append(1)
+        if len(calls) == 2:
+            change(nonlte_solver)
+
+    nonlte_solver.accept = accept
+    return nonlte_solver
+
+
+def old_rt_solve(s):
+    original = s.rt_solver.solve
+    s.rt_solver.solve = lambda coma, molecule: original(coma, molecule)
+
+
+def old_nonlte_step(s):
+    original = s.step
+    s.step = lambda coma, molecule, *, floor=None: original(coma, molecule, floor=floor)
+
+
+def old_rt_solver(s):
+    s.rt_solver = solver(CellByCell)
+
+
+def old_correction(s):
+    original = s.rt_solver.nucleus_correction
+    s.rt_solver.nucleus_correction = lambda coma, molecule: original(coma, molecule)
+
+
+@pytest.mark.parametrize("cls, change", [
+    (SphericalLambdaSolver, old_rt_solve), (SphericalLambdaSolver, old_nonlte_step),
+    (SphericalLambdaSolver, old_rt_solver), (LocalEscapeProbabilitySolver, old_rt_solve),
+    (LocalEscapeProbabilitySolver, old_nonlte_step), (LocalEscapeProbabilitySolver, old_correction)])
+def test_a_method_of_v1_0_installed_during_the_iteration_is_called(water, cls, change):
+    def solved(change):
+        rt = solver(cls=cls)
+        return replace_during(nonlte(rt), change).solve(
+            nucleus_case(water, "black", Q=1.0e26, ncell=8), water)
+
+    plain, changed = solved(lambda s: None), solved(change)
+    assert plain.converged and changed.n_iter == plain.n_iter > 2
+    assert_same(changed.population, plain.population)
+
+
+@pytest.mark.parametrize("patch", ["solve", "step"])
+def test_a_class_method_of_v1_0_installed_during_the_iteration_is_called(water, patch, monkeypatch):
+    from ComaSpec.Populations.NonLTESolver import NonLTESolver
+
+    def change(s):
+        if patch == "solve":
+            monkeypatch.setattr(SphericalLambdaSolver, "solve", old_solve(SphericalLambdaSolver.solve))
+        else:
+            monkeypatch.setattr(NonLTESolver, "step", old_step(NonLTESolver.step))
+
+    results = [replace_during(nonlte(solver()), c).solve(
+        nucleus_case(water, "black", Q=1.0e26, ncell=8), water) for c in (lambda s: None, change)]
+    assert results[0].n_iter == results[1].n_iter > 2
+    assert_same(results[1].population, results[0].population)
 
 
 # --- the crossings ---------------------------------------------------------------------

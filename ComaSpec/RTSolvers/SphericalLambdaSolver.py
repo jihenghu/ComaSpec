@@ -111,7 +111,7 @@ class SphericalLambdaSolver(RTSolver):
     """
 
     #: Bytes that one non-LTE solve may use to keep the paths along the rays between iterations,
-    #: about 80 MB for 200 cells and growing with the square. The cells that do not fit are made
+    #: about 120 MB for 200 cells and growing with the square. The cells that do not fit are made
     #: again every time, with the same result; 0 never keeps them.
     path_memory_limit = 2**30
 
