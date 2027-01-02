@@ -15,7 +15,7 @@ does it once:
    `R_out` is inside the coma and sees only the gas in front of it (design D20);
 2. the molecule's lines that can emit in the window are selected;
 3. the subclass returns ``(I, I_end)`` from :meth:`intensity`, the emergent
-   intensity and what entered each ray at its far end;
+   intensity and the continuum that enters each ray at its far end;
 4. the continuum is subtracted, ``ΔI = I - I_end`` — the CMB, or the nucleus
    continuum seen through the coma, as in a continuum-subtracted cube or an
    ON-OFF spectrum;

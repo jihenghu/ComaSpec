@@ -243,9 +243,9 @@ def atlas_hdo_local_ep():
 def reflecting_nucleus(rt_solver):
     """Seven-level ortho-H2O of Lee et al. (2011) at 3.5 AU over a nucleus of emissivity 0.9.
 
-    In the population solve the nucleus reflects a tenth of what reaches it, coma
-    emission included (`ShellRayTracer.surface_incidence`), which the published cases,
-    with a black nucleus, never use. The formal solver reflects only the background.
+    In the population solve and in the spectrum the nucleus reflects a tenth of what
+    reaches it, coma emission included, which the published cases, with a black
+    nucleus, never use.
     The low production rate keeps the coma transparent enough for the nucleus to
     matter. The spectrum is MIRO's 557 GHz line from 100 km, beam on the nucleus.
     """
