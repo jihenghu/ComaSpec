@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sys
+
 import numpy as np
 import pytest
 
@@ -14,10 +16,14 @@ from ComaSpec.Profiles.VelocityProfile import VelocityProfile
 from ComaSpec.RTSolvers import FormalRTSolver, SphericalFormalSolver
 from ComaSpec.RTSolvers.RTSolver import line_state, planck
 from ComaSpec.RTSolvers.ShellRays import ShellRayTracer, SortedGrid
+from ComaSpec.RTSolvers.SphericalFormalSolver import crossed_shells
 from ComaSpec.Spectroscopy import EnergyLevel, Lamda, MolecularLine
+from ComaSpec.Utils.Backend import NUMPY
 from ComaSpec.Utils.Constants import c, h, k_B
 from ComaSpec.Utils.Units import AU
 from ComaSpec.Utils.Validation import ValidationError
+
+formal_module = sys.modules[SphericalFormalSolver.__module__]
 
 NU_HDO = 241.561550e9
 V = 423.5
@@ -208,3 +214,155 @@ def test_line_selection_and_template_contract():
     spectrum = SphericalFormalSolver().solve(coma, molecule, alma())
     assert spectrum.metadata["lines"] == ("hdo:2_1_1-2_1_2",)
     assert spectrum.metadata["formal_solution"].nray == 68
+
+
+# --- kernels against the tracer's own methods ---------------------------------------------
+
+
+class RayByRay(ShellRayTracer):
+    """The library's rays under another class: the solver then calls its methods, as in v1.1."""
+
+
+def by_tracer(**options):
+    solver = SphericalFormalSolver(**options)
+    solver.tracer = RayByRay(n_sub=solver.n_sub)
+    return solver
+
+
+def three_lines(offsets=(0.0, 300.0, 9.0e3)):
+    """Lines at `offsets` [m/s]: the first two overlap, the third is alone."""
+
+    levels = [EnergyLevel(index=i, label=str(i), energy=i * h * NU_HDO, degeneracy=g)
+              for i, g in enumerate((3.0, 5.0, 7.0, 9.0))]
+    return Molecule(name="H2O-like", levels=levels, mass=3.0e-26, reduced_mass=1.5e-26, transitions=[
+        MolecularLine(species="H2O-like", label=f"{i + 1}-{i}", nu_ul=NU_HDO * (1.0 - dv / c), A_ul=1.0e-4 * (i + 1),
+                      level_upper=i + 1, level_lower=i, g_upper=levels[i + 1].degeneracy,
+                      g_lower=levels[i].degeneracy,
+                      E_upper=levels[i + 1].energy, E_lower=levels[i].energy) for i, dv in enumerate(offsets)])
+
+
+def assert_intensity_as_by_tracer(coma, molecule, b, distance=None, **options):
+    nu = NU_HDO * (1.0 - np.linspace(-3.0e3, 1.2e4, 400) / c)
+    lines = molecule.transitions
+    (I, I_end), (reference, end) = (s.intensity(coma, molecule, lines, b, nu, distance=distance)
+                                    for s in (SphericalFormalSolver(**options), by_tracer(**options)))
+    assert np.array_equal(I_end, end)
+    assert np.max(np.abs(I - reference)) <= 1.0e-11 * np.max(np.abs(reference - end))
+    assert np.any(reference != end)
+    return I
+
+
+@pytest.mark.parametrize("distance", [None, 2.5e3, 3.0e5])
+@pytest.mark.parametrize("Q", [1.0e26, 1.0e30])
+@pytest.mark.parametrize("nucleus", [None, Nucleus(radius=2.0e3, brightness_temperature=180.0, emissivity=0.9)])
+def test_kernels_agree_with_the_tracer(distance, Q, nucleus):
+    molecule = three_lines()
+    coma = coma_for(molecule, q=Q, ncell=40, r_outer=1.0e7, nucleus=nucleus)
+    top = 1.0e7 if distance is None else distance
+    b = np.concatenate([[0.0, 1.0e3, 1.999e3, 2.0e3], np.geomspace(2.001e3, 0.999 * top, 12)])
+    assert_intensity_as_by_tracer(coma, molecule, b, distance)
+
+
+def test_kernels_agree_on_the_shell_boundaries_and_for_any_split():
+    molecule = three_lines()
+    coma = coma_for(molecule, ncell=20, r_outer=1.0e6)
+    edges = np.sort(coma.xbound)
+    assert_intensity_as_by_tracer(coma, molecule, edges[:-1])
+    assert_intensity_as_by_tracer(coma, molecule, edges[:5], distance=edges[6])
+    for n_sub, block in ((1, 64), (3, 7), (6, 1000)):
+        assert_intensity_as_by_tracer(coma, molecule, 1.001 * edges[:-1:3], n_sub=n_sub, block=block)
+
+
+@pytest.mark.parametrize("n_sub", [1, 3, 4])
+def test_a_ray_that_touches_a_shell_boundary_stays_outside_it(n_sub):
+    """With an odd `n_sub`, `profile_path` may put the middle piece of such a ray one shell too deep."""
+
+    molecule = three_lines()
+    coma = coma_for(molecule, ncell=20, r_outer=1.0e6)
+    edges = np.sort(coma.xbound)[:-1]
+    nu = NU_HDO * (1.0 - np.linspace(-3.0e3, 1.2e4, 400) / c)
+    solver = SphericalFormalSolver(n_sub=n_sub)
+    (at, end), (beside, _) = (solver.intensity(coma, molecule, molecule.transitions, b, nu)
+                              for b in (edges, edges * (1.0 + 1.0e-10)))
+    assert np.max(np.abs(at - beside)) <= 1.0e-4 * np.max(np.abs(at - end))
+
+
+@pytest.mark.parametrize("change", [-900.0, -60.0, -1.0e-3, 0.0, 1.0e-3, 60.0, 900.0])
+def test_piece_profile_is_the_average_along_the_piece(change):
+    """Against a numerical average, for a velocity that falls or rises along the line of sight."""
+
+    sigma, ds, y = 100.0, 7.0, np.linspace(-1500.0, 1500.0, 61)
+    u = np.array([[50.0, 50.0 + change, 50.0 - 0.5 * change]])
+    with np.errstate(all="raise", under="ignore"):
+        D = formal_module.kernels.piece_profile(u, np.full((1, 2), ds), y, np.array([sigma]), NUMPY)
+    x, w = np.polynomial.legendre.leggauss(80)
+    for piece in range(2):
+        along = u[0, piece] + 0.5 * (x[:, None] + 1.0) * (u[0, piece + 1] - u[0, piece])
+        mean = 0.5 * w @ (np.exp(-0.5 * ((y - along) / sigma) ** 2) / (np.sqrt(2.0 * np.pi) * sigma))
+        assert np.allclose(D[0, piece], ds * mean, rtol=1.0e-8, atol=1.0e-12 * ds / sigma)
+
+
+def test_crossed_shells_cover_each_ray_once():
+    coma = coma_for(hdo(), ncell=30, r_outer=1.0e6)
+    grid = SortedGrid(coma, coma.inner_to_outer_indices())
+    b = np.array([0.0, 1.5e3, 2.0e3, 3.0e3, 9.0e5])
+    for distance in (None, 5.0e3):
+        rays = ShellRayTracer.observer_rays(grid, b if distance is None else b[:-1], distance)
+        ray, shell, s_a, s_b, table = crossed_shells(grid.rb, rays)
+        for i, row in enumerate(table):
+            crossing = row[row < ray.size]
+            assert np.array_equal(crossing, np.flatnonzero(ray == i))
+            assert s_a[crossing[0]] == 0.0 and np.allclose(s_a[crossing[1:]], s_b[crossing[:-1]], rtol=1e-12)
+            assert np.isclose(s_b[crossing[-1]], rays["s_end"][i], rtol=1e-12)
+            middle = 0.5 * (s_a[crossing] + s_b[crossing])
+            R = np.sqrt(b[i] ** 2 + (middle - rays["s_c"][i]) ** 2)
+            assert np.all((grid.rb[shell[crossing]] <= R) & (R <= grid.rb[shell[crossing] + 1]))
+
+
+@pytest.mark.parametrize("cls, name, change", [
+    (ShellRayTracer, "profile_path", lambda out: (2.0 * out[0], out[1])),
+    (ShellRayTracer, "transfer", lambda out: (2.0 * out[0], *out[1:])),
+    (ShellRayTracer, "observer_rays", lambda rays: {**rays, "s_end": 0.5 * rays["s_end"]}),
+    (SortedGrid, "velocity", lambda v: 1.5 * v),
+], ids=lambda value: value if isinstance(value, str) else "")
+@pytest.mark.parametrize("where", ["class", "subclass", "instance"])
+def test_a_replaced_method_of_the_rays_is_used(cls, name, change, where, monkeypatch):
+    molecule = three_lines()
+    coma = coma_for(molecule, ncell=20, r_outer=1.0e6)
+    b, nu = np.array([1.0e3, 5.0e3]), NU_HDO * (1.0 - np.linspace(-600.0, 900.0, 40) / c)
+    intensity = lambda solver: solver.intensity(coma, molecule, molecule.transitions, b, nu)[0]
+    plain = intensity(SphericalFormalSolver())
+
+    original = getattr(cls, name)
+    replacement = lambda *args, **kwargs: change(original(*args, **kwargs))
+    static = isinstance(vars(cls)[name], staticmethod)
+    method = staticmethod(replacement) if static else replacement
+    solver = SphericalFormalSolver()
+    if where == "class":
+        monkeypatch.setattr(cls, name, method)
+    elif cls is SortedGrid:
+        pytest.skip("the solver makes its own grid")
+    elif where == "subclass":
+        solver.tracer = type("Own", (ShellRayTracer,), {name: method})(n_sub=4)
+    else:
+        setattr(solver.tracer, name, replacement if static else replacement.__get__(solver.tracer))
+    changed = intensity(solver)
+    assert np.max(np.abs(changed - plain)) > 1.0e-3 * np.max(np.abs(plain))
+    if where == "class":
+        assert np.array_equal(changed, intensity(by_tracer()))
+
+
+def test_many_separate_lines_cost_no_pieces_and_change_nothing(monkeypatch):
+    """Isolated lines are integrated shell by shell, overlapping ones piece by piece."""
+
+    shapes = []
+    original = formal_module.kernels.ray_intensity
+
+    def watched(dtau, *args):
+        shapes.append(dtau.shape[1])
+        return original(dtau, *args)
+
+    monkeypatch.setattr(formal_module.kernels, "ray_intensity", watched)
+    molecule = three_lines()
+    assert_intensity_as_by_tracer(coma_for(molecule, ncell=20, r_outer=1.0e6), molecule, np.array([1.0e3, 5.0e3]))
+    assert set(shapes) == {1, 4}

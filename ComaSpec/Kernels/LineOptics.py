@@ -1,4 +1,4 @@
-"""Kernels of the line optics: Doppler width, opacity and emission of the lines."""
+"""Kernels of the line optics: Doppler width and profile, opacity and emission of the lines."""
 
 from __future__ import annotations
 
@@ -9,6 +9,19 @@ def doppler_width(T, mass, sigma_v_turb, xp):
     """``sigma_v = sqrt(k_B T/m + sigma_v_turb^2)`` [m s^-1], the standard deviation; ``T >= 0``."""
 
     return xp.sqrt(k_B * T / mass + sigma_v_turb**2)
+
+
+def gaussian_profile(x, width, xp):
+    """``phi(x) = exp(-x^2/(2 width^2)) / (sqrt(2 pi) width)``, with `x` and `width` in the same unit."""
+
+    return xp.exp(-0.5 * (x / width) ** 2) / (xp.sqrt(2.0 * xp.pi) * width)
+
+
+def gaussian_integral(lower, upper, width, xp):
+    """``∫ phi(x) dx`` from `lower` to `upper`, both measured from the line centre."""
+
+    scale = xp.sqrt(2.0) * width
+    return 0.5 * (xp.erf(upper / scale) - xp.erf(lower / scale))
 
 
 def opacity_coefficient(n_lower, n_upper, B_ul, B_lu, xp):
@@ -30,4 +43,5 @@ def opacity_and_emission(n_lower, n_upper, A_ul, B_ul, B_lu, xp):
     return xp.where(inverted, 0.0, prefactor * kappa), prefactor * A_ul * n_upper, inverted
 
 
-__all__ = ["doppler_width", "opacity_and_emission", "opacity_coefficient"]
+__all__ = ["doppler_width", "gaussian_integral", "gaussian_profile", "opacity_and_emission",
+           "opacity_coefficient"]

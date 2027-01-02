@@ -81,7 +81,7 @@ from ..Utils.LineTable import method_replaced
 from ..Utils.Validation import ValidationError
 from .NucleusPaths import NucleusPaths, _slices
 from .RTSolver import T_CMB, RTSolver, common_width
-from .ShellRays import NucleusBoundary, ShellRayTracer, SortedGrid, class_method_replaced
+from .ShellRays import NucleusBoundary, ShellRayTracer, SortedGrid, library_tracer
 
 #: Absolute floor on ``|dv_los/ds|`` [s^-1]: a direction with no velocity
 #: gradient has an enormous, but finite, Sobolev optical depth.
@@ -139,21 +139,12 @@ class LocalEscapeProbabilitySolver(RTSolver):
         """
 
         if (self._replaced("solve") or self._replaced("nucleus_correction")
-                or not self._library_tracer()):
+                or not library_tracer(self.tracer)):
             return None
         return NucleusPaths(self.path_memory_limit)
 
     def _replaced(self, name):
         return method_replaced(self, name, _LIBRARY)
-
-    def _library_tracer(self):
-        """Whether the rays are traced by `ShellRayTracer` itself, which the kernels reproduce.
-
-        Not if a method was replaced on the tracer, or on one of the classes in `ShellRays.py`.
-        """
-
-        return (type(self.tracer) is ShellRayTracer and not class_method_replaced() and not any(
-            callable(getattr(ShellRayTracer, name, None)) for name in vars(self.tracer)))
 
     def solve(self, coma, molecule, *, workspace=None):
         self.check_inputs(coma, molecule)
@@ -198,7 +189,7 @@ class LocalEscapeProbabilitySolver(RTSolver):
         grid = SortedGrid(coma, order)
         states = self.line_states(coma, molecule)
         sigma = common_width(states, molecule.transitions, name=self.name)[order]
-        if self._library_tracer():
+        if library_tracer(self.tracer):
             paths = NucleusPaths(self.path_memory_limit) if workspace is None else workspace
             return paths.correction(self.tracer, grid, sigma, states, coma.nucleus, molecule)
 

@@ -10,7 +10,6 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import numpy as np
-from scipy.special import erf
 
 from ..Kernels import LineOptics as kernels
 from ..Utils.Backend import NUMPY
@@ -152,16 +151,9 @@ class GaussianLineProfile(LineProfile):
         width = np.asarray(sigma_nu, dtype=np.float64)
         lower = edges[:-1]
         upper = edges[1:]
-        root_two_width = np.sqrt(2.0) * width
-
-        if center.ndim == 0 and width.ndim == 0:
-            z_upper = (upper - center) / root_two_width
-            z_lower = (lower - center) / root_two_width
-        else:
-            z_upper = (upper - center[..., np.newaxis]) / root_two_width[..., np.newaxis]
-            z_lower = (lower - center[..., np.newaxis]) / root_two_width[..., np.newaxis]
-
-        weights = 0.5 * (erf(z_upper) - erf(z_lower))
+        if center.ndim != 0 or width.ndim != 0:
+            center, width = center[..., np.newaxis], width[..., np.newaxis]
+        weights = kernels.gaussian_integral(lower - center, upper - center, width, NUMPY)
         weights = np.ascontiguousarray(weights, dtype=np.float64)
         sums = weights.sum(axis=-1)
         metadata = {
@@ -239,7 +231,7 @@ class GaussianLineProfile(LineProfile):
             x = nu_array - center[..., np.newaxis]
             width = width[..., np.newaxis]
 
-        phi = np.exp(-0.5 * (x / width) ** 2) / (np.sqrt(2.0 * np.pi) * width)
+        phi = kernels.gaussian_profile(x, width, NUMPY)
         return np.ascontiguousarray(phi, dtype=np.float64)
 
 

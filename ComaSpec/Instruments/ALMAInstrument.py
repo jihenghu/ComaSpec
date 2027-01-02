@@ -29,6 +29,8 @@ from pathlib import Path
 import numpy as np
 
 from ..Results.Spectrum import Spectrum
+from ..Kernels import Instruments as kernels
+from ..Utils.Backend import NUMPY
 from ..Utils.Constants import c, k_B
 from ..Utils.Units import DEGREE, JANSKY
 from ..Utils.Validation import ValidationError
@@ -108,7 +110,7 @@ class ALMAInstrument(Instrument):
                                       "rest frame ('SOURCE') is supported")
         S_model = self.beam_flux(intensity, quadrature, continuum=continuum) / JANSKY
         W, info = window.channel_weights(nu)
-        S = self.flux_recovery * (W @ S_model)
+        S = self.flux_recovery * kernels.channel_average(W, S_model, NUMPY)
         tb = S * JANSKY * c**2 / (2.0 * k_B * window.frequency**2 * self.beam.solid_angle)
         info.update({
             "instrument": type(self).__name__,

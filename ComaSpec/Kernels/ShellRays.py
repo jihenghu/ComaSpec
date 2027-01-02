@@ -1,13 +1,18 @@
-"""Kernels of the rays between the cells and the nucleus, through spherical shells.
+"""Kernels of the rays through spherical shells: between the cells and the nucleus, and to an observer.
 
-A ray from a cell to the nucleus only goes inwards, and a ray that leaves the nucleus
+**Cells and nucleus.** A ray from a cell to the nucleus only goes inwards, and a ray that leaves the nucleus
 surface only goes outwards, so each crosses every shell at most once. All rays therefore fit
 in arrays with one entry per shell; a shell that a ray does not cross has length zero.
 Shells are ordered from the inside out. The line of sight, the projected velocity and the
 profile average along a piece are those of `RTSolvers/ShellRays.py`.
 
-Everything here but `nucleus_correction`, `surface_field` and `interpolate` is independent of
-the level populations.
+**Observer.** A line of sight passes most shells twice, before and after its point of closest
+approach, and misses the shells inside that point. Which shells it crosses follows from the grid
+and the impact parameters alone, so the caller lists the crossings once (`crossed_shells` in
+`RTSolvers/SphericalFormalSolver.py`) and the kernels work on that list, `(ncross, ...)`.
+
+Everything here but `nucleus_correction`, `surface_field`, `interpolate` and `ray_intensity` is
+independent of the level populations.
 """
 
 from __future__ import annotations
@@ -59,6 +64,17 @@ def outward_pieces(R_N, eta, rb, fractions, xp):
     return _split(s[:, :-1], s[:, 1:], fractions, xp)
 
 
+def projected_velocity(s, start, r2, r, v, xp):
+    """Gas velocity along the photon's direction, ``u = -v(R) (r_i eta + s)/R``, at the distance `s`.
+
+    `start` is ``r_i eta`` and `r2` is ``r_i^2``, so ``R = sqrt(r_i^2 + 2 r_i eta s + s^2)``; `v` is linear
+    between the cell radii `r` and constant beyond them.
+    """
+
+    R = xp.sqrt(xp.maximum(r2 + 2.0 * start * s + s**2, 0.0))
+    return -xp.interp(R, r, v) * (start + s) / R
+
+
 def shell_profile(s_a, s_b, r_i, eta, y, r, v, sigma_v, xp):
     """``D = Σ_pieces <phi_v> Δs`` of every shell, `(..., ny, nshell)`.
 
@@ -74,12 +90,8 @@ def shell_profile(s_a, s_b, r_i, eta, y, r, v, sigma_v, xp):
 
     start = (r_i * eta)[..., None, None]
     r2 = (r_i**2)[..., None, None]
-
-    def projected_velocity(s):
-        R = xp.sqrt(xp.maximum(r2 + 2.0 * start * s + s**2, 0.0))
-        return -xp.interp(R, r, v) * (start + s) / R
-
-    u_a, u_b = projected_velocity(s_a), projected_velocity(s_b)
+    u_a = projected_velocity(s_a, start, r2, r, v, xp)
+    u_b = projected_velocity(s_b, start, r2, r, v, xp)
     width = sigma_v[:, None]
     du = u_b - u_a
     still = xp.abs(du) < 1.0e-4 * width
@@ -92,6 +104,51 @@ def shell_profile(s_a, s_b, r_i, eta, y, r, v, sigma_v, xp):
     moving = flip * (xp.ndtr(flip * z_a) - xp.ndtr(flip * z_b)) / xp.where(still, 1.0, du)
     middle = xp.exp(-0.5 * (0.5 * (z_a + z_b)) ** 2) / (xp.sqrt(2.0 * xp.pi) * width)
     return xp.sum(xp.where(still, middle, moving) * ds, axis=-1)
+
+
+def piece_profile(u, ds, y, sigma_v, xp):
+    """``<phi_v> Δs`` of every piece, `(ncross, npiece, ny)`: the average of `shell_profile`, not summed.
+
+    `u (ncross, npiece + 1)` is the projected velocity at the ends of the pieces, which neighbours
+    share, `ds (ncross, npiece)` their lengths, `y (ny,)` the velocities at which the profile is
+    wanted and `sigma_v (ncross,)` the width in the crossed shell.
+    """
+
+    width = sigma_v[:, None, None]
+    z = (y - u[..., None]) / width
+    # Φ(z) from its small tail q = Φ(-|z|): the differences below keep their precision
+    tail = xp.ndtr(-xp.abs(z))
+    above = z > 0.0
+    tail_a, tail_b, above_a, above_b = tail[:, :-1], tail[:, 1:], above[:, :-1], above[:, 1:]
+    difference = xp.where(above_a,
+                          xp.where(above_b, tail_b - tail_a, 1.0 - tail_a - tail_b),
+                          xp.where(above_b, tail_a + tail_b - 1.0, tail_a - tail_b))
+    du = (u[:, 1:] - u[:, :-1])[..., None]
+    still = xp.abs(du) < 1.0e-4 * width
+    middle = xp.exp(-0.5 * (0.5 * (z[:, :-1] + z[:, 1:])) ** 2) / (xp.sqrt(2.0 * xp.pi) * width)
+    return xp.where(still, middle, difference / xp.where(still, 1.0, du)) * ds[..., None]
+
+
+def ray_intensity(dtau, emission, table, I_end, xp):
+    """Intensity at the observer, ``I = Σ_pieces e^{-τ_before} emission beta(Δτ) + I_end e^{-τ_total}``.
+
+    `dtau` and `emission` are `(ncross, npiece, ny)`: ``Σ_lines K <phi_v> Δs`` and ``Σ_lines E <phi_v> Δs``.
+    `table (nray, nslot)` holds the crossings of each ray from the observer outwards, filled up with
+    `ncross`, which stands for an empty one; `I_end (nray, ny)`.
+    """
+
+    nray, nslot = table.shape
+    _, npiece, ny = dtau.shape
+    empty = 0.0 * dtau[:1]
+
+    def along_rays(a):
+        return xp.take(xp.concatenate([a, empty], axis=0), table, axis=0).reshape(
+            (nray, nslot * npiece, ny))
+
+    path = along_rays(dtau)
+    tau = xp.cumsum(path, axis=1)
+    emitted = along_rays(emission * escape_beta(dtau, xp))
+    return xp.sum(xp.exp(-(tau - path)) * emitted, axis=1) + I_end * xp.exp(-tau[:, -1])
 
 
 def nucleus_correction(D, K, excess, ray_weight, freq_weight, xp):
@@ -132,4 +189,5 @@ def interpolate(table, index, fraction, xp):
 
 
 __all__ = ["interpolate", "inward_pieces", "nucleus_correction", "nucleus_directions",
-           "outward_pieces", "shell_profile", "surface_field"]
+           "outward_pieces", "piece_profile", "projected_velocity", "ray_intensity", "shell_profile",
+           "surface_field"]
