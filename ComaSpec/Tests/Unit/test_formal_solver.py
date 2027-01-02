@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from decimal import Decimal, localcontext
 
 import numpy as np
 import pytest
@@ -287,6 +288,45 @@ def test_a_ray_that_touches_a_shell_boundary_stays_outside_it(n_sub):
     assert np.max(np.abs(at - beside)) <= 1.0e-4 * np.max(np.abs(at - end))
 
 
+@pytest.mark.parametrize("offset", [-1.0e-6, -1.0e-9, 0.0, 1.0e-9])
+def test_rays_near_a_boundary_of_a_very_extended_coma_agree_with_the_tracer(offset):
+    """The radius near the nucleus keeps its digits although the boundary is 5e5 times farther out."""
+
+    molecule = three_lines()
+    coma = coma_for(molecule, ncell=60)
+    assert_intensity_as_by_tracer(coma, molecule, np.sort(coma.xbound)[1:-1:3] * (1.0 + offset))
+
+
+def test_radius_along_a_ray_keeps_its_digits():
+    """Against 50-digit arithmetic; here ``sqrt(r_i^2 + 2 r_i eta s + s^2)`` would be off by about 1e-5."""
+
+    b, r_i, v = 2.1e3, 1.0e9, 400.0
+    s_c = np.sqrt((r_i - b) * (r_i + b))
+    s = s_c + np.array([-5.0e3, -1.0, 2.0e3, 1.0e6])
+    u = formal_module.kernels.projected_velocity(s - s_c, b**2, np.array([b, r_i]), np.array([v, v]), NUMPY)
+    with localcontext() as context:
+        context.prec = 50
+        exact = [-Decimal(v) * x / (Decimal(b) ** 2 + x**2).sqrt() for x in
+                 (Decimal(float(a)) - (Decimal(r_i) ** 2 - Decimal(b) ** 2).sqrt() for a in s)]
+    assert np.allclose(u, [float(value) for value in exact], rtol=1.0e-9)
+
+
+def test_one_piece_per_shell_gives_the_sum_over_its_pieces():
+    rng = np.random.default_rng(1)
+    ncross, npiece, ny = 12, 4, 30
+    D, K, E = rng.exponential(size=(ncross, npiece, ny)), rng.exponential(size=(ncross, 1, 1)), rng.random((ncross, 1, 1))
+    K[3] = 0.0
+    table = np.array([[0, 1, 2, 3, 4, 5, 6], [7, 8, 9, 10, 11, 12, 12]])
+    I_end = rng.random((2, ny))
+    whole = D.sum(axis=1, keepdims=True)
+    split, merged = (formal_module.kernels.ray_intensity(K * d, E * d, table, I_end, NUMPY) for d in (D, whole))
+    assert np.allclose(merged, split, rtol=1.0e-13)
+    # a value that is not finite stays on its own ray
+    K[0] = np.nan
+    broken = formal_module.kernels.ray_intensity(K * D, E * D, table, I_end, NUMPY)
+    assert np.all(np.isnan(broken[0])) and np.array_equal(broken[1], split[1])
+
+
 @pytest.mark.parametrize("change", [-900.0, -60.0, -1.0e-3, 0.0, 1.0e-3, 60.0, 900.0])
 def test_piece_profile_is_the_average_along_the_piece(change):
     """Against a numerical average, for a velocity that falls or rises along the line of sight."""
@@ -305,7 +345,7 @@ def test_piece_profile_is_the_average_along_the_piece(change):
 def test_crossed_shells_cover_each_ray_once():
     coma = coma_for(hdo(), ncell=30, r_outer=1.0e6)
     grid = SortedGrid(coma, coma.inner_to_outer_indices())
-    b = np.array([0.0, 1.5e3, 2.0e3, 3.0e3, 9.0e5])
+    b = np.array([0.0, 1.5e3, 2.0e3, grid.rb[2], 3.0e3, 9.0e5])
     for distance in (None, 5.0e3):
         rays = ShellRayTracer.observer_rays(grid, b if distance is None else b[:-1], distance)
         ray, shell, s_a, s_b, table = crossed_shells(grid.rb, rays)

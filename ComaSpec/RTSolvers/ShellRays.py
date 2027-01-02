@@ -5,7 +5,7 @@
 From a point at radius ``r_i`` a ray is followed backwards along ``d``,
 ``eta = d·r_hat`` its direction cosine. At path length ``s`` it is at radius
 
-    ``R(s) = sqrt(r_i^2 + 2 r_i eta s + s^2)``,
+    ``R(s) = sqrt(r_i^2 + 2 r_i eta s + s^2) = sqrt(b^2 + (r_i eta + s)^2)``,
 
 crossing each shell boundary ``R_k`` at ``s = -r_i eta ± sqrt(R_k^2 - b^2)`` with
 impact parameter ``b = r_i sqrt(1 - eta^2)``. Rays with
@@ -136,10 +136,10 @@ class ShellRayTracer:
             raise ValidationError(f"impact parameters must lie in [0, {r_i:g} m), the radius "
                                   "at which the rays are received")
         b2 = b**2
-        s_c = np.sqrt(r_i**2 - b2)                    # receiving point to closest approach
+        s_c = np.sqrt((r_i - b) * (r_i + b))          # receiving point to closest approach
         hits = b < R_N
-        s_end = np.where(hits, s_c - np.sqrt(np.maximum(R_N**2 - b2, 0.0)),
-                         s_c + np.sqrt(np.maximum(R_out**2 - b2, 0.0)))
+        s_end = np.where(hits, s_c - np.sqrt(np.maximum((R_N - b) * (R_N + b), 0.0)),
+                         s_c + np.sqrt(np.maximum((R_out - b) * (R_out + b), 0.0)))
         return {"eta": -s_c / r_i, "weight": np.ones_like(b), "s_c": s_c, "b2": b2,
                 "s_end": s_end, "r_i": r_i, "hits": hits}
 
@@ -173,9 +173,10 @@ class ShellRayTracer:
     def profile_path(self, grid, sigma, rays, y):
         """``<phi_v> Δs`` per ray, piece and frequency `y (nray, ny)`, and each piece's shell."""
 
-        r_i, eta, s_c, b2, s_end = (rays[key] for key in ("r_i", "eta", "s_c", "b2", "s_end"))
+        eta, s_c, b2, s_end = (rays[key] for key in ("eta", "s_c", "b2", "s_end"))
 
-        disc = grid.rb[None, :] ** 2 - b2[:, None]
+        b = np.sqrt(b2)[:, None]
+        disc = (grid.rb - b) * (grid.rb + b)
         root = np.sqrt(np.maximum(disc, 0.0))
         crossings = np.concatenate([s_c[:, None] - root, s_c[:, None] + root], axis=1)
         limit = s_end[:, None] * (1.0 - 1.0e-12)
@@ -193,11 +194,12 @@ class ShellRayTracer:
         s_b = (a[..., None] + (b - a)[..., None] * (f + 1.0 / self.n_sub)).reshape(eta.size, -1)
         ds = s_b - s_a
 
-        radius = lambda s: np.sqrt(np.maximum(r_i**2 + 2.0 * r_i * eta[:, None] * s + s**2, 0.0))
+        # from closest approach: the other form of R(s) loses digits if r_i is much larger
+        radius = lambda s: np.sqrt(b2[:, None] + (s - s_c[:, None]) ** 2)
         R_a, R_b, R_m = radius(s_a), radius(s_b), radius(0.5 * (s_a + s_b))
         shell = np.clip(np.searchsorted(grid.rb, R_m, side="right") - 1, 0, grid.ncell - 1)
-        u_a = -grid.velocity(R_a) * (r_i * eta[:, None] + s_a) / R_a
-        u_b = -grid.velocity(R_b) * (r_i * eta[:, None] + s_b) / R_b
+        u_a = -grid.velocity(R_a) * (s_a - s_c[:, None]) / R_a
+        u_b = -grid.velocity(R_b) * (s_b - s_c[:, None]) / R_b
 
         sig = sigma[shell][..., None]
         z_a = (y[:, None, :] - u_a[..., None]) / sig

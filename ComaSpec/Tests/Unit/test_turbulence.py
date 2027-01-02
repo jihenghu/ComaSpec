@@ -16,6 +16,7 @@ from ComaSpec.RTSolvers import (
 )
 from ComaSpec.RTSolvers.RTSolver import line_states
 from ComaSpec.Spectroscopy.GaussianLineProfile import GaussianLineProfile
+from ComaSpec.Utils.Constants import c as C_LIGHT
 from ComaSpec.Utils.Validation import ValidationError
 
 from .test_rt_solvers import outflow_coma, three_level_molecule
@@ -88,3 +89,22 @@ def test_line_states_itself_accepts_different_widths():
     coma, molecule = setup(0.0, 100.0)
     sigma = line_states(coma, molecule, molecule.transitions).sigma_v
     assert np.all(sigma[:, 1] > sigma[:, 0])
+
+
+def test_a_turbulent_line_is_not_cut_off():
+    """The formal solver follows the wings to six widths, turbulence included."""
+
+    coma, molecule = setup(300.0, 300.0)
+    line, solver = molecule.transitions[1], SphericalFormalSolver()
+    sigma = line_states(coma, molecule, [line]).sigma_v.max()
+    assert solver.velocity_reach(coma, molecule) >= np.max(coma.radial_velocity) + 6.0 * sigma
+    y = np.linspace(-3.0e3, 3.0e3, 601)
+    I, I_end = solver.intensity(coma, molecule, [line], np.array([3.0e3]),
+                                line.nu_ul * (1.0 + y / C_LIGHT))
+    signal = np.abs(I - I_end)[0]
+    jump = np.max(np.abs(np.diff(signal)))
+    assert signal[0] == 0.0 and np.any(signal)
+    assert jump < 0.1 * np.max(signal)               # a cut line would fall to zero in one step
+    # a frequency that only the turbulent wing reaches still selects the line
+    far = line.nu_ul * (1.0 + (np.max(coma.radial_velocity) + 5.0 * sigma) / C_LIGHT)
+    assert line in solver.select_lines(coma, molecule, np.array([far]))
