@@ -28,6 +28,8 @@ impact parameter ``b = r_i sqrt(1 - eta^2)``. Rays with
 outer boundary; the two families are integrated separately so the nucleus
 shadow edge is a quadrature boundary, not a discontinuity inside one. Each
 chord between two crossings lies in one shell and is split into `n_sub` pieces.
+The rays and the profiles along them do not depend on the populations, so a non-LTE
+solve makes them once (`CellPaths.py`).
 
 **Velocity.** The gas velocity projected on the photon's direction of
 propagation (``-d``) is ``u(s) = -v(R) (r_i eta + s)/R``. Within a piece `u` is
@@ -86,11 +88,15 @@ whatever arrives from there; without nucleus reflection
 
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 
 from ..Results.MeanRadiationField import MeanRadiationField
+from ..Utils.LineTable import method_replaced
+from .CellPaths import CellPaths
 from .RTSolver import T_CMB, RTSolver, common_width
-from .ShellRays import NucleusBoundary, ShellRayTracer, SortedGrid
+from .ShellRays import NucleusBoundary, ShellRayTracer, SortedGrid, library_tracer
 
 
 class SphericalLambdaSolver(RTSolver):
@@ -104,6 +110,11 @@ class SphericalLambdaSolver(RTSolver):
     on the example comae.
     """
 
+    #: Bytes that one non-LTE solve may use to keep the paths along the rays between iterations,
+    #: about 80 MB for 200 cells and growing with the square. The cells that do not fit are made
+    #: again every time, with the same result; 0 never keeps them.
+    path_memory_limit = 2**30
+
     def __init__(self, *, n_mu=16, n_mu_nucleus=8, n_freq=12, n_sub=3,
                  background_temperature=T_CMB):
         super().__init__(background_temperature=background_temperature)
@@ -115,17 +126,54 @@ class SphericalLambdaSolver(RTSolver):
     n_freq = property(lambda self: self.tracer.n_freq)
     n_sub = property(lambda self: self.tracer.n_sub)
 
-    def solve(self, coma, molecule):
+    def workspace(self):
+        """A `CellPaths` for the iterations of one solve (see `RTSolver.workspace`).
+
+        `None` if a subclass or an assignment replaces `solve` or the ray tracing: those are
+        called as they are, without the keyword.
+        """
+
+        if method_replaced(self, "solve", _LIBRARY) or not library_tracer(self.tracer):
+            return None
+        return CellPaths(self.path_memory_limit)
+
+    def solve(self, coma, molecule, *, workspace=None):
         self.check_inputs(coma, molecule)
-        ncell, ntrans = coma.ncell, molecule.ntransition
         order = coma.inner_to_outer_indices()           # sorted position -> storage index
         grid = SortedGrid(coma, order)
-        tracer = self.tracer
-
         states = self.line_states(coma, molecule)
         sigma = common_width(states, molecule.transitions, name=self.name)[order]
+        nucleus = getattr(coma, "nucleus", None)
+        if nucleus is not None and not nucleus.radiative:
+            nucleus = None
+
+        if library_tracer(self.tracer):
+            paths = CellPaths(self.path_memory_limit) if workspace is None else workspace
+            jBar, boundary, escape, lam = paths.field(self.tracer, grid, sigma, states, nucleus, molecule)
+        else:
+            jBar, boundary, escape, lam = self._field_by_tracer(coma, molecule, grid, sigma, states)
+
+        return MeanRadiationField(
+            jBar,
+            jBar_external=np.broadcast_to(states.J_ext, jBar.shape),
+            escape_probability=escape,
+            lambda_star=np.einsum("iit->it", lam),
+            lambda_operator=lam,
+            inverted=states.inverted,
+            metadata={"solver": self.name, "n_mu": self.n_mu,
+                      "n_mu_nucleus": self.n_mu_nucleus, "n_freq": self.n_freq,
+                      "n_sub": self.n_sub,
+                      "nucleus": None if nucleus is None else repr(nucleus),
+                      "background_temperature": self.background_temperature,
+                      "boundary": boundary},
+        )
+
+    def _field_by_tracer(self, coma, molecule, grid, sigma, states):
+        """As `CellPaths.field`, by calling the methods of a user's own ray tracing."""
+
+        ncell, ntrans = coma.ncell, molecule.ntransition
+        order, tracer, J_ext = grid.order, self.tracer, states.J_ext
         K, E = states.K[order], states.E[order]         # (ncell, ntrans)
-        J_ext = states.J_ext
         nucleus = NucleusBoundary.from_coma(coma, molecule, tracer, grid, sigma, K, E)
 
         jBar = np.zeros((ncell, ntrans))
@@ -166,28 +214,15 @@ class SphericalLambdaSolver(RTSolver):
         # Back to storage order on both cell axes of Λ.
         inverse = np.empty_like(order)
         inverse[order] = np.arange(ncell)
-        lam = lam[inverse][:, inverse]
-        jBar, boundary, escape = jBar[inverse], boundary[inverse], escape[inverse]
-
-        return MeanRadiationField(
-            jBar,
-            jBar_external=np.broadcast_to(J_ext, (ncell, ntrans)),
-            escape_probability=escape,
-            lambda_star=np.einsum("iit->it", lam),
-            lambda_operator=lam,
-            inverted=states.inverted,
-            metadata={"solver": self.name, "n_mu": self.n_mu,
-                      "n_mu_nucleus": self.n_mu_nucleus, "n_freq": self.n_freq,
-                      "n_sub": self.n_sub,
-                      "nucleus": None if nucleus is None else repr(nucleus.nucleus),
-                      "background_temperature": self.background_temperature,
-                      "boundary": boundary},
-        )
+        return jBar[inverse], boundary[inverse], escape[inverse], lam[inverse][:, inverse]
 
     def __repr__(self) -> str:
         return (f"{self.name}(n_mu={self.n_mu}, n_mu_nucleus={self.n_mu_nucleus}, "
                 f"n_freq={self.n_freq}, n_sub={self.n_sub}, "
                 f"background_temperature={self.background_temperature})")
 
+
+#: The methods above, to recognize a replaced one, also if it was replaced on the class.
+_LIBRARY = SimpleNamespace(solve=SphericalLambdaSolver.solve)
 
 __all__ = ["SphericalLambdaSolver"]

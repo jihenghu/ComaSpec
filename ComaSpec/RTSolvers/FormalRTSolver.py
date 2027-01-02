@@ -99,14 +99,16 @@ class FormalRTSolver(ABC):
         return [line for line in molecule.transitions
                 if line.nu_ul * (1.0 - reach / c) <= hi and line.nu_ul * (1.0 + reach / c) >= lo]
 
-    def velocity_reach(self, coma, molecule):
+    def velocity_reach(self, coma, molecule, lines=()):
         """Largest ``|y|`` [m s^-1] at which a line still emits: outflow, wings, offset.
 
-        The wings are those of the widest line of the molecule, turbulence included.
+        The wings are those of the widest line of the molecule and of `lines`, turbulence included.
+        They are cut at `PROFILE_REACH` widths. For an extremely thick line, with an optical depth
+        of about 1e6, the gas is still visible there: the cut costs up to about 1.4 % of the peak.
         """
 
         turbulence = max((getattr(line.line_profile, "sigma_v_turb", 0.0) or 0.0
-                          for line in molecule.transitions), default=0.0)
+                          for line in [*molecule.transitions, *lines]), default=0.0)
         sigma = GaussianLineProfile.sigma_v(T=coma.gas_temperature, mass=molecule.mass,
                                             sigma_v_turb=turbulence)
         return float(np.max(np.abs(coma.radial_velocity)) + PROFILE_REACH * np.max(sigma)

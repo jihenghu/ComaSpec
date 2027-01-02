@@ -95,6 +95,7 @@ def test_a_turbulent_line_is_not_cut_off():
     """The formal solver follows the wings to six widths, turbulence included."""
 
     coma, molecule = setup(300.0, 300.0)
+    coma.gas_temperature[:] = 10.0                   # cold: nearly all of the width is turbulence
     line, solver = molecule.transitions[1], SphericalFormalSolver()
     sigma = line_states(coma, molecule, [line]).sigma_v.max()
     assert solver.velocity_reach(coma, molecule) >= np.max(coma.radial_velocity) + 6.0 * sigma
@@ -108,3 +109,24 @@ def test_a_turbulent_line_is_not_cut_off():
     # a frequency that only the turbulent wing reaches still selects the line
     far = line.nu_ul * (1.0 + (np.max(coma.radial_velocity) + 5.0 * sigma) / C_LIGHT)
     assert line in solver.select_lines(coma, molecule, np.array([far]))
+
+
+def test_lines_that_are_not_the_molecules_own_count_for_the_reach():
+    coma, molecule = setup(0.0, 0.0)
+    coma.gas_temperature[:] = 10.0
+    _, turbulent = setup(300.0, 300.0)
+    line, own = turbulent.transitions[1], molecule.transitions[1]
+    nu = own.nu_ul * (1.0 + np.linspace(-3.0e3, 3.0e3, 301) / C_LIGHT)
+    b = np.array([3.0e3])
+    given, _ = SphericalFormalSolver().intensity(coma, molecule, [line], b, nu)
+    expected, _ = SphericalFormalSolver().intensity(coma, turbulent, [line], b, nu)
+    assert np.array_equal(given, expected)
+
+    class Own(SphericalFormalSolver):
+        """A reach with the signature of v1.1."""
+
+        def velocity_reach(self, coma, molecule):
+            return super().velocity_reach(coma, molecule)
+
+    a, b = (cls().intensity(coma, molecule, [own], b, nu)[0] for cls in (Own, SphericalFormalSolver))
+    assert np.array_equal(a, b)

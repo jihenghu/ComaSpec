@@ -40,41 +40,7 @@ from ..Kernels import ShellRays as kernels
 from ..Utils.Backend import NUMPY
 from .FormalRTSolver import FormalRTSolver
 from .RTSolver import T_CMB, common_width, line_states, planck
-from .ShellRays import ShellRayTracer, SortedGrid, library_tracer
-
-
-def crossed_shells(rb, rays):
-    """The shell crossings of `ShellRayTracer.observer_rays`, as `(ray, shell, s_a, s_b, table)`.
-
-    The first four have one entry per crossing: the ray, the shell (inside out) and the
-    distances from the receiving point between which the ray is in it. Crossings are ordered by
-    ray, then outwards along the ray. `table (nray, nslot)` holds the crossings of each ray,
-    filled up with the number of crossings. All depend on the grid and the rays only.
-    """
-
-    r_i, b, hits = rays["r_i"], np.sqrt(rays["b2"])[:, None], rays["hits"][:, None]
-    half_chord = lambda R: np.sqrt(np.maximum((R - b) * (R + b), 0.0))
-    closest = rays["s_c"][:, None]
-    half = half_chord(rb)                                  # half chord inside each boundary
-    half_in = half_chord(np.minimum(rb, r_i))              # not beyond the observer
-    entered = rb[1:] > b                                   # the shell reaches down to the ray
-    passed = rb[:-1] > b                                   # and the ray continues inside it
-    # inwards, to the inner boundary of the shell, or through to its far side
-    near_a = np.maximum(closest - half_in[:, 1:], 0.0)
-    near_b = np.where(passed, np.maximum(closest - half_in[:, :-1], 0.0), closest + half[:, 1:])
-    near = entered & (near_b > near_a)          # shells behind the observer have length zero
-    # outwards again, unless the ray ended on the nucleus
-    far = passed & ~hits
-
-    ncell = rb.size - 1
-    along = np.concatenate([np.arange(ncell)[::-1], np.arange(ncell)])
-    ray, slot = np.nonzero(np.concatenate([near[:, ::-1], far], axis=1))
-    s_a = np.concatenate([near_a[:, ::-1], closest + half[:, :-1]], axis=1)[ray, slot]
-    s_b = np.concatenate([near_b[:, ::-1], closest + half[:, 1:]], axis=1)[ray, slot]
-    position = np.arange(ray.size) - np.searchsorted(ray, ray)
-    table = np.full((b.size, int(position.max()) + 1), ray.size)
-    table[ray, position] = np.arange(ray.size)
-    return ray, along[slot], s_a, s_b, table
+from .ShellRays import ShellRayTracer, SortedGrid, crossed_shells, library_tracer
 
 
 class SphericalFormalSolver(FormalRTSolver):
@@ -102,7 +68,11 @@ class SphericalFormalSolver(FormalRTSolver):
 
         boundary = self.boundary_intensity(coma, rays["hits"], nu)     # (nray, nnu)
         intensity = boundary.copy()
-        reach = self.velocity_reach(coma, molecule)
+        own = {id(line) for line in molecule.transitions}
+        others = [line for line in lines if id(line) not in own]
+        # without the third argument if it is not needed: a subclass may not take it
+        reach = (self.velocity_reach(coma, molecule, others) if others
+                 else self.velocity_reach(coma, molecule))
         y = np.stack([self.sample_velocity(line, nu) for line in lines])   # (nline, nnu)
         integrate = self._integrate if library_tracer(self.tracer) else self._integrate_by_tracer
         integrate(grid, rays, sigma, K, E, y, reach, boundary, intensity)
