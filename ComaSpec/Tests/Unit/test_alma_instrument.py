@@ -47,8 +47,8 @@ def test_gaussian_beam_peak_fwhm_and_solid_angle():
     t = np.linspace(-4, 4, 1601) * beam.bmaj
     X, Y = np.meshgrid(t, t)
     numeric = beam.response(X, Y).sum() * (t[1] - t[0]) ** 2
-    assert np.isclose(numeric, beam.solid_angle, rtol=1e-6)
-    assert np.isclose(beam.solid_angle, np.pi * beam.bmaj * beam.bmin / (4 * np.log(2)))
+    assert np.isclose(numeric, beam.solid_angle, rtol=1e-6, atol=0.0)
+    assert np.isclose(beam.solid_angle, np.pi * beam.bmaj * beam.bmin / (4 * np.log(2)), atol=0.0)
 
 
 def test_radial_response_is_the_azimuthal_average():
@@ -163,14 +163,14 @@ def test_quadrature_integrates_constant_and_inverse_radius_brightness():
     assert isinstance(q, SkyQuadrature) and q.nray == 68
     assert np.all(np.diff(q.impact_parameter) > 0)
     # uniform brightness fills the beam: sum w = Omega_beam
-    assert np.isclose(q.weight.sum(), b6.beam.solid_angle, rtol=1e-8)
+    assert np.isclose(q.weight.sum(), b6.beam.solid_angle, rtol=1e-8, atol=0.0)
     # coma-like I = 1/b, circular beam: S = (2 pi/Delta) * (1/2) sqrt(pi/a)
     circ = ALMAInstrument(distance=DELTA, beam=GaussianBeam.from_arcsec(5.26),
                           spectral_windows=band6_window())
     q = circ.sky_quadrature(r_min=2.0e3)
     a = 4 * np.log(2) / circ.beam.bmaj**2
     assert np.isclose(q.weight @ (1.0 / q.impact_parameter),
-                      2 * np.pi / DELTA * 0.5 * np.sqrt(np.pi / a), rtol=1e-6)
+                      2 * np.pi / DELTA * 0.5 * np.sqrt(np.pi / a), rtol=1e-6, atol=0.0)
 
 
 def test_quadrature_truncates_at_the_outer_coma():
@@ -199,9 +199,9 @@ def test_observe_returns_jy_per_beam_spectrum_on_the_channels():
     assert spectrum.ta is None
     expected = 0.62 * (q.weight @ (K / q.impact_parameter)) / JANSKY        # Jy/beam Hz
     assert np.isclose(spectrum.flux_density.sum() * window.channel_width, expected, rtol=1e-3)
-    assert np.isclose(spectrum.integrated_flux(), expected * c / NU_HDO, rtol=1e-3)
+    assert np.isclose(spectrum.integrated_flux(), expected * c / NU_HDO, rtol=1e-3, atol=0.0)
     assert np.allclose(spectrum.tb, spectrum.flux_density * JANSKY * c**2
-                       / (2 * k_B * window.frequency**2 * b6.beam.solid_angle))
+                       / (2 * k_B * window.frequency**2 * b6.beam.solid_angle), atol=0.0)
     assert spectrum.metadata["flux_recovery"] == 0.62 and spectrum.metadata["rms"] == 0.021
 
 

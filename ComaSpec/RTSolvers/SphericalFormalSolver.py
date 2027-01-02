@@ -16,9 +16,18 @@ absorbed and emitted together, and `transfer` integrates
     ``I = Σ_pieces e^-τ_before · emission · beta(Δτ) + I_end e^-τ_total``.
 
 `I_end` is the background ``B_nu(T_bg)``; rays with ``b < R_N`` end on the
-nucleus, which sends ``epsilon B_nu(T_B) + (1 - epsilon) B_nu(T_bg)`` when it
-has a brightness temperature (the coma emission it reflects is neglected) and
-otherwise only blocks the coma behind it.
+nucleus. When it has a brightness temperature it sends
+
+    ``I_N = epsilon B_nu(T_B) + (1 - epsilon) F_in/pi``,
+
+the same surface as in the population solve: `F_in` is the emission of the coma that
+arrives at the surface and the background that the coma lets through, integrated
+along `N_SURFACE` directions with all lines of the window together. Otherwise it
+only blocks the coma behind it.
+
+The continuum that is subtracted from the spectrum is ``epsilon B_nu(T_B) +
+(1 - epsilon) B_nu(T_bg)``, the surface without a coma. What the nucleus
+reflects of the coma emission is therefore part of the line.
 
 The rays and the projected velocity along them are made once per solution, for the
 shells each ray really crosses (kernels in `Kernels/ShellRays.py`). Where only one
@@ -40,7 +49,10 @@ from ..Kernels import ShellRays as kernels
 from ..Utils.Backend import NUMPY
 from .FormalRTSolver import FormalRTSolver
 from .RTSolver import T_CMB, common_width, line_states, planck
-from .ShellRays import ShellRayTracer, SortedGrid, crossed_shells, library_tracer
+from .ShellRays import ShellRayTracer, SortedGrid, crossed_shells, library_tracer, surface_rays
+
+#: Directions over the sky of the nucleus surface, for the radiation it reflects.
+N_SURFACE = 16
 
 
 class SphericalFormalSolver(FormalRTSolver):
@@ -67,12 +79,41 @@ class SphericalFormalSolver(FormalRTSolver):
         K, E = states.K[order].T, states.E[order].T        # (nline, ncell)
 
         boundary = self.boundary_intensity(coma, rays["hits"], nu)     # (nray, nnu)
-        intensity = boundary.copy()
         reach = self._reach(coma, molecule, lines)
         y = np.stack([self.sample_velocity(line, nu) for line in lines])   # (nline, nnu)
         integrate = self._integrate if library_tracer(self.tracer) else self._integrate_by_tracer
-        integrate(grid, rays, sigma, K, E, y, reach, boundary, intensity)
-        return intensity, boundary
+        solve = lambda rays, I_end: self._solve_rays(
+            integrate, grid, rays, sigma, K, E, y, reach, I_end)
+
+        entering = boundary
+        albedo = self._albedo(coma) if rays["hits"].any() else 0.0
+        if albedo > 0.0:
+            surface = surface_rays(grid, *np.polynomial.legendre.leggauss(N_SURFACE))
+            background = np.broadcast_to(planck(nu, self.background_temperature),
+                                         (surface["eta"].size, nu.size))
+            # the continuum has the background reflected as if there were no coma
+            change = surface["weight"] @ (solve(surface, background) - background)
+            entering = boundary.copy()
+            entering[rays["hits"]] += albedo * change
+        return solve(rays, entering), boundary
+
+    @staticmethod
+    def _solve_rays(integrate, grid, rays, sigma, K, E, y, reach, I_end):
+        """Intensity at the receiving end of `rays`, which `I_end` enters at the far end."""
+
+        intensity = I_end.copy()
+        integrate(grid, rays, sigma, K, E, y, reach, I_end, intensity)
+        return intensity
+
+    def _albedo(self, coma):
+        """Reflectance of the nucleus; 0 if it is not radiative or `boundary_intensity` was replaced.
+
+        A `boundary_intensity` of a user is all that leaves the surface: nothing is added to it.
+        """
+
+        nucleus = getattr(coma, "nucleus", None)
+        own = getattr(self.boundary_intensity, "__func__", None) is _LIBRARY_BOUNDARY
+        return nucleus.reflectance if own and nucleus is not None and nucleus.radiative else 0.0
 
     def _integrate(self, grid, rays, sigma, K, E, y, reach, boundary, intensity):
         """Write the intensity at every frequency that a line reaches into `intensity`."""
@@ -125,7 +166,11 @@ class SphericalFormalSolver(FormalRTSolver):
             intensity[:, cols], _, _ = self.tracer.transfer(dtau, emission, boundary[:, cols])
 
     def boundary_intensity(self, coma, hits, nu):
-        """`I_end (nray, nnu)`: the background, or the nucleus continuum on rays that hit it."""
+        """The continuum `(nray, nnu)`: the background, or the nucleus without a coma on rays that hit it.
+
+        It is subtracted from the spectrum. `intensity` adds the change of the reflected radiation
+        by the coma to what enters the rays, unless this method is replaced.
+        """
 
         background = planck(nu, self.background_temperature)
         boundary = np.broadcast_to(background, (hits.size, nu.size)).copy()
@@ -140,5 +185,7 @@ class SphericalFormalSolver(FormalRTSolver):
                 f"velocity_offset={self.velocity_offset:g}, "
                 f"background_temperature={self.background_temperature:g}, n_ray={self.n_ray})")
 
+
+_LIBRARY_BOUNDARY = SphericalFormalSolver.boundary_intensity
 
 __all__ = ["SphericalFormalSolver"]

@@ -78,7 +78,7 @@ def test_trace_species_needs_its_own_production_rate():
         build(hdo())
     coma = build(hdo(), background=water, production_rate=Q_HDO)
     assert coma.production_rate == Q_HDO
-    assert np.allclose(coma.props[IDEN] / coma.collider("H2O"), Q_HDO / Q_W, rtol=1e-12)
+    assert np.allclose(coma.props[IDEN] / coma.collider("H2O"), Q_HDO / Q_W, rtol=1e-12, atol=0.0)
 
 
 def test_background_keeps_its_own_outflow_and_photolysis():

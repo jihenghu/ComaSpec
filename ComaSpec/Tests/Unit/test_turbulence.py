@@ -147,6 +147,7 @@ def test_lines_that_are_not_the_molecules_own_count_for_the_reach():
     wrapped.velocity_reach = reach
     for solver in (Own(), replaced, wrapped):
         for mine in (own, copy.deepcopy(own)):
-            assert np.allclose(solver.intensity(coma, molecule, [mine], b, nu)[0], thermal, rtol=1e-6)
+            assert np.allclose(solver.intensity(coma, molecule, [mine], b, nu)[0], thermal,
+                               rtol=1e-6, atol=1e-9 * thermal.max())
         solver.intensity(coma, molecule, [line], b, nu)          # its own reach, no error
     assert np.array_equal(Keywords().intensity(coma, molecule, [line], b, nu)[0], expected)

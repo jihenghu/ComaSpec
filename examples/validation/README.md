@@ -64,6 +64,10 @@ The nucleus is handled consistently by both: Local EP adds the exact boundary
 term over the nucleus cone, and agrees with the spherical solvers to rounding on
 what the nucleus adds (`01` §6: 10⁻¹⁴ to 5 × 10⁻¹¹ of the nucleus term).
 
+The formal solution starts its rays from the same surface. For an emissivity below 1
+this includes the coma emission that the nucleus reflects, so a spectrum with the beam
+on the nucleus is brighter on the red side than one from version 1.2.0 or earlier.
+
 ## How far the spherical Λ solver is checked
 
 * **Integration along rays:** `SphericalDisortSolver` integrates the same rays

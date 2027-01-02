@@ -49,7 +49,7 @@ def test_profile_evaluates_normalized_phi_on_frequency_grid():
     assert phi.dtype == np.float64
     assert phi.flags["C_CONTIGUOUS"]
     assert np.isclose(trapezoid(phi, nu), 1.0, rtol=1.0e-5)
-    assert np.isclose(phi.max(), 1.0 / (np.sqrt(2.0 * np.pi) * sigma_nu), rtol=1.0e-5)
+    assert np.isclose(phi.max(), 1.0 / (np.sqrt(2.0 * np.pi) * sigma_nu), rtol=1.0e-5, atol=0.0)
     assert np.isclose(phi.max() * sigma_nu, 1.0 / np.sqrt(2.0 * np.pi), rtol=1.0e-5)
 
 
@@ -70,8 +70,7 @@ def test_profile_vectorizes_with_frequency_last_axis():
     assert np.allclose(
         phi[:, 3],
         np.exp(-0.5 * ((nu[3] - nu_center) / sigma_nu) ** 2)
-        / (np.sqrt(2.0 * np.pi) * sigma_nu),
-    )
+        / (np.sqrt(2.0 * np.pi) * sigma_nu), atol=0.0)
 
 
 def test_scalar_frequency_returns_per_cell_profile():

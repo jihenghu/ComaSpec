@@ -166,16 +166,17 @@ def test_optically_thin_jbar_tends_to_the_external_field(solver_cls):
     coma = outflow_coma(molecule, production_rate=1.0e10, ncell=12)
     field = solver_cls().solve(coma, molecule)
     J_ext = planck(molecule.transitions[0].nu_ul, 2.725)
-    assert np.allclose(field.jBar, J_ext, rtol=1e-6)
+    assert np.allclose(field.jBar, J_ext, rtol=1e-6, atol=0.0)
     assert np.allclose(field.escape_probability, 1.0, atol=1e-6)
 
 
 def test_local_and_spherical_agree_in_the_thin_limit():
     molecule = Water()
-    coma = outflow_coma(molecule, production_rate=1.0e18, ncell=16)
+    # thin enough for the emission of the gas, where they differ, to be far below the background
+    coma = outflow_coma(molecule, production_rate=1.0e12, ncell=16)
     local = LocalEscapeProbabilitySolver().solve(coma, molecule)
     spherical = SphericalLambdaSolver().solve(coma, molecule)
-    assert np.allclose(spherical.jBar, local.jBar, rtol=1e-4)
+    assert np.allclose(spherical.jBar, local.jBar, rtol=1e-4, atol=0.0)
 
 
 @pytest.mark.parametrize("solver_cls", SOLVERS)
@@ -184,7 +185,7 @@ def test_thick_lte_gas_thermalizes_jbar_to_the_source_function(solver_cls):
     coma = hubble_coma(molecule, n_tot=1.0e17)
     field = solver_cls().solve(coma, molecule)
     S = source_function(coma, molecule, molecule.transitions[0])
-    assert np.allclose(field.jBar[:, 0], S, rtol=1e-3)
+    assert np.allclose(field.jBar[:, 0], S, rtol=1e-3, atol=0.0)
     assert np.all(field.lambda_star > 0.99)
 
 
@@ -202,7 +203,7 @@ def test_local_solver_is_the_exact_sobolev_result_in_a_homologous_flow(n_tot):
     S = source_function(coma, molecule, line)
     expected = (1 - beta) * S + beta * planck(line.nu_ul, 2.725)
     assert np.allclose(field.escape_probability[:, 0], beta, rtol=1e-12)
-    assert np.allclose(field.jBar[:, 0], expected, rtol=1e-12)
+    assert np.allclose(field.jBar[:, 0], expected, rtol=1e-12, atol=0.0)
 
 
 @pytest.mark.parametrize("n_tot", [1.0e10, 1.0e12, 1.0e13])
@@ -212,7 +213,7 @@ def test_spherical_solver_reproduces_sobolev_away_from_the_edges(n_tot):
     local = LocalEscapeProbabilitySolver().solve(coma, molecule)
     spherical = SphericalLambdaSolver().solve(coma, molecule)
     interior = slice(8, 22)
-    assert np.allclose(spherical.jBar[interior], local.jBar[interior], rtol=1e-4)
+    assert np.allclose(spherical.jBar[interior], local.jBar[interior], rtol=1e-4, atol=0.0)
     assert np.allclose(spherical.escape_probability[interior],
                        local.escape_probability[interior], rtol=1e-3)
 
@@ -223,7 +224,7 @@ def test_local_angular_quadrature_resolves_a_coasting_flow():
     coma = outflow_coma(molecule, ncell=24)
     reference = LocalEscapeProbabilitySolver(n_mu=2000).solve(coma, molecule).jBar
     assert np.allclose(LocalEscapeProbabilitySolver().solve(coma, molecule).jBar,
-                       reference, rtol=1e-4)
+                       reference, rtol=1e-4, atol=0.0)
 
 
 def test_spherical_quadrature_is_converged_at_the_defaults():
@@ -232,7 +233,8 @@ def test_spherical_quadrature_is_converged_at_the_defaults():
     default = SphericalLambdaSolver().solve(coma, molecule).jBar
     refined = SphericalLambdaSolver(
         n_mu=48, n_mu_nucleus=16, n_freq=24, n_sub=6).solve(coma, molecule).jBar
-    assert np.allclose(default, refined, rtol=1e-2)
+    assert np.allclose(default, refined, rtol=2.5e-2, atol=0.0)         # the faintest cells
+    assert np.max(np.abs(default - refined)) < 1.0e-3 * refined.max()
 
 
 # --- the Λ operator ---------------------------------------------------------
@@ -245,7 +247,7 @@ def test_lambda_operator_reconstructs_jbar():
     for t, line in enumerate(molecule.transitions):
         S = source_function(coma, molecule, line)
         rebuilt = field.lambda_operator[:, :, t] @ S + field.metadata["boundary"][:, t]
-        assert np.allclose(rebuilt, field.jBar[:, t], rtol=1e-12)
+        assert np.allclose(rebuilt, field.jBar[:, t], rtol=1e-12, atol=0.0)
     assert np.allclose(np.einsum("iit->it", field.lambda_operator), field.lambda_star)
 
 
@@ -268,7 +270,7 @@ def test_reversed_storage_order_gives_the_same_physics(solver_cls):
     molecule = Water()
     forward = solver_cls().solve(hubble_coma(molecule, n_tot=1e12, ncell=12), molecule)
     reverse = solver_cls().solve(hubble_coma(molecule, n_tot=1e12, ncell=12, reverse=True), molecule)
-    assert np.allclose(reverse.jBar[::-1], forward.jBar, rtol=1e-12)
+    assert np.allclose(reverse.jBar[::-1], forward.jBar, rtol=1e-12, atol=0.0)
     if forward.lambda_operator is not None:
         assert np.allclose(reverse.lambda_operator[::-1, ::-1], forward.lambda_operator,
                            rtol=1e-12, atol=0.0)
@@ -301,7 +303,7 @@ def test_zero_background_leaves_only_the_gas_emission():
     local = LocalEscapeProbabilitySolver(background_temperature=0.0).solve(coma, molecule)
     spherical = SphericalLambdaSolver(background_temperature=0.0).solve(coma, molecule)
     S = source_function(coma, molecule, molecule.transitions[0])
-    assert np.allclose(local.jBar[:, 0], local.lambda_star[:, 0] * S, rtol=1e-12)
+    assert np.allclose(local.jBar[:, 0], local.lambda_star[:, 0] * S, rtol=1e-12, atol=0.0)
     assert np.all(spherical.metadata["boundary"] == 0.0)     # nothing enters from outside
     assert np.all(spherical.jBar > 0.0)
 
@@ -362,7 +364,7 @@ def test_thin_coma_sees_the_nucleus_through_its_solid_angle():
     field = SphericalLambdaSolver().solve(coma, molecule)
     W = nucleus_solid_angle_fraction(coma.xcell)
     expected = (1.0 - W) * planck(nu, 2.725) + W * planck(nu, 150.0)
-    assert np.allclose(field.jBar[:, 0], expected, rtol=1e-6)
+    assert np.allclose(field.jBar[:, 0], expected, rtol=1e-6, atol=0.0)
 
 
 @pytest.mark.parametrize("emissivity", [0.0, 0.4])
@@ -377,7 +379,7 @@ def test_thin_coma_sees_the_reflected_background(emissivity):
     J_ext = planck(nu, 2.725)
     surface = emissivity * planck(nu, 150.0) + (1.0 - emissivity) * J_ext
     W = nucleus_solid_angle_fraction(coma.xcell)
-    assert np.allclose(field.jBar[:, 0], (1.0 - W) * J_ext + W * surface, rtol=1e-6)
+    assert np.allclose(field.jBar[:, 0], (1.0 - W) * J_ext + W * surface, rtol=1e-6, atol=0.0)
 
 
 def test_reflected_gas_emission_is_part_of_the_lambda_operator():
@@ -388,7 +390,7 @@ def test_reflected_gas_emission_is_part_of_the_lambda_operator():
     for t, line in enumerate(molecule.transitions):
         S = source_function(coma, molecule, line)
         rebuilt = field.lambda_operator[:, :, t] @ S + field.metadata["boundary"][:, t]
-        assert np.allclose(rebuilt, field.jBar[:, t], rtol=1e-10)
+        assert np.allclose(rebuilt, field.jBar[:, t], rtol=1e-10, atol=0.0)
 
 
 def test_black_nucleus_keeps_the_photon_sum_rule():
@@ -447,7 +449,7 @@ def test_local_nucleus_term_tends_to_the_solid_angle_in_a_thin_coma():
     field = LocalEscapeProbabilitySolver().solve(coma, molecule)
     W = nucleus_solid_angle_fraction(coma.xcell)
     expected = W * (planck(nu, 150.0) - planck(nu, 2.725))
-    assert np.allclose(field.metadata["nucleus_term"][:, 0], expected, rtol=1e-6)
+    assert np.allclose(field.metadata["nucleus_term"][:, 0], expected, rtol=1e-6, atol=0.0)
 
 
 def test_local_nucleus_term_is_screened_by_a_thick_inner_coma():

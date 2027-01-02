@@ -55,7 +55,7 @@ def test_zakharov_table_layout_and_direction():
     assert Z.G_1au[0, 1] == line.pump_lu_1au == 1.654e-5
     assert Z.G_1au[1, 0] == line.pump_ul_1au == 1.423e-5
     assert Z.G_1au[4, 0] == 6.620e-5 and Z.G_1au[0, 4] == 1.471e-4      # 3_03 <-> 1_01
-    assert np.isclose(Z.energies[0], 23.794356 * CM_TO_J)
+    assert np.isclose(Z.energies[0], 23.794356 * CM_TO_J, atol=0.0)
     assert "Zakharov" in Z.source
 
 
@@ -114,8 +114,8 @@ def test_lost_fraction_of_a_truncated_level_set():
 def test_rates_scale_as_inverse_square_heliocentric_distance():
     bare = water_without_line_pumping()
     bare.attach_solar_pumping(Z)
-    assert np.allclose(evaluate(bare, r_h=2.0), evaluate(bare, r_h=1.0) / 4.0)
-    assert np.allclose(Z.at(1.37), Z.G_1au / 1.37**2)
+    assert np.allclose(evaluate(bare, r_h=2.0), evaluate(bare, r_h=1.0) / 4.0, atol=0.0)
+    assert np.allclose(Z.at(1.37), Z.G_1au / 1.37**2, atol=0.0)
     with pytest.raises(ValidationError):
         Z.at(0.0)
 
@@ -130,7 +130,7 @@ def test_fluorescence_equilibrium_of_a_two_level_molecule():
     n = StatisticalEquilibriumSolver([SpontaneousEmission(), SolarPumping()]).solve(coma, bare, field)
     A = bare.transitions[0].A_ul
     expected = (1.654e-5 / 1.37**2) / (A + 1.423e-5 / 1.37**2)
-    assert np.allclose(n[:, 1] / n[:, 0], expected, rtol=1e-12)
+    assert np.allclose(n[:, 1] / n[:, 0], expected, rtol=1e-12, atol=0.0)
 
 
 def test_multilevel_molecule_without_pumping_data_warns():

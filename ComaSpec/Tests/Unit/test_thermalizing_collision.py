@@ -67,7 +67,7 @@ def test_detailed_balance_at_the_gas_temperature():
 
 def test_hdo_collision_rate_in_3i_atlas():
     molecule = hdo()
-    assert np.isclose(molecule.reduced_mass, 19.0 * u * m_h2o / (19.0 * u + m_h2o))
+    assert np.isclose(molecule.reduced_mass, 19.0 * u * m_h2o / (19.0 * u + m_h2o), atol=0.0)
     coma = coma_for(molecule, ncell=60)
     C = ThermalizingCollision().collision_rate(coma=coma, molecule=molecule)
     k = np.argmin(np.abs(coma.xcell - 1.0e6))

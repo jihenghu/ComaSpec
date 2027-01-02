@@ -230,15 +230,8 @@ class ShellRayTracer:
         uniform velocity grid wide enough for every line center in the coma.
         """
 
-        R_N, R_out = grid.rb[0], grid.rb[-1]
-        nodes, weights = self._legendre
-        theta = 0.25 * np.pi * (nodes + 1.0)
-        eta = np.cos(theta)
-        weight = 2.0 * eta * np.sin(theta) * 0.25 * np.pi * weights    # 2 eta d eta
-        b2 = R_N**2 * (1.0 - eta**2)
-        s_c = -R_N * eta
-        rays = {"eta": eta, "weight": weight, "s_c": s_c, "b2": b2, "r_i": R_N,
-                "s_end": s_c + np.sqrt(np.maximum(R_out**2 - b2, 0.0))}
+        rays = surface_rays(grid, *self._legendre)
+        eta, weight = rays["eta"], rays["weight"]
 
         span = np.max(np.abs(grid.v)) + 6.0 * np.max(sigma)
         step = 0.25 * np.min(sigma)
@@ -263,8 +256,27 @@ class ShellRayTracer:
         return SurfaceField(y_grid, from_gas, from_background, via)
 
 
+def surface_rays(grid, nodes, weights):
+    """The rays that arrive at a point of the nucleus surface, as a record like that of `ShellRayTracer.rays`.
+
+    `nodes` and `weights` are a Gauss-Legendre rule, used in the polar angle of the outward
+    hemisphere. The weights of the rays are ``2 eta d eta``, so that the weighted sum of the
+    intensities is ``F_in/pi``. No ray ends on the nucleus, which is convex.
+    """
+
+    R_N, R_out = grid.rb[0], grid.rb[-1]
+    theta = 0.25 * np.pi * (nodes + 1.0)
+    eta = np.cos(theta)
+    weight = 2.0 * eta * np.sin(theta) * 0.25 * np.pi * weights    # 2 eta d eta
+    b2 = R_N**2 * (1.0 - eta**2)
+    s_c = -R_N * eta
+    return {"eta": eta, "weight": weight, "s_c": s_c, "b2": b2, "r_i": R_N,
+            "s_end": s_c + np.sqrt(np.maximum(R_out**2 - b2, 0.0)),
+            "hits": np.zeros(eta.size, bool)}
+
+
 def crossed_shells(rb, rays):
-    """The shell crossings of `ShellRayTracer.rays` or `observer_rays`: `(ray, shell, s_a, s_b, table)`.
+    """The shell crossings of `rays`, `observer_rays` or `surface_rays`: `(ray, shell, s_a, s_b, table)`.
 
     The first four have one entry per crossing: the ray, the shell (inside out) and the
     distances from the receiving point between which the ray is in it. Crossings are ordered by

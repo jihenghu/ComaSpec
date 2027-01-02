@@ -11,9 +11,10 @@ class FormalSolution:
     """Ray-by-ray result of a formal solver, before the instrument.
 
     * `intensity` `(nray, nnu)` [W m^-2 Hz^-1 sr^-1] — emergent intensity;
-    * `boundary` `(nray, nnu)` — what enters each ray at its far end (the
-      background, or the nucleus continuum on nucleus-bound rays); the
-      continuum-subtracted line intensity is ``intensity - boundary``;
+    * `boundary` `(nray, nnu)` — the continuum that enters each ray at its far end
+      (the background, or the nucleus continuum on nucleus-bound rays, without the
+      coma emission that the nucleus reflects); the continuum-subtracted line
+      intensity is ``intensity - boundary``;
     * `impact_parameter` `(nray,)` [m], `frequency` `(nnu,)` [Hz];
     * `lines` — labels of the transitions included; `metadata`.
     """

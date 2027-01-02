@@ -16,7 +16,7 @@ from ComaSpec.Profiles.TemperatureProfile import TemperatureProfile
 from ComaSpec.Profiles.VelocityProfile import VelocityProfile
 from ComaSpec.RTSolvers import FormalRTSolver, SphericalFormalSolver
 from ComaSpec.RTSolvers.RTSolver import line_state, planck
-from ComaSpec.RTSolvers.ShellRays import ShellRayTracer, SortedGrid
+from ComaSpec.RTSolvers.ShellRays import NucleusBoundary, ShellRayTracer, SortedGrid
 from ComaSpec.RTSolvers.SphericalFormalSolver import crossed_shells
 from ComaSpec.Spectroscopy import EnergyLevel, Lamda, MolecularLine
 from ComaSpec.Utils.Backend import NUMPY
@@ -109,9 +109,9 @@ def test_static_uniform_sphere_through_the_centre():
     tau = state.K[0] * phi0 * L
     S = state.E[0] / state.K[0]
     assert 0.1 < tau < 50
-    assert np.isclose(I[0, 0], I_end[0, 0] * np.exp(-tau) + S * (1 - np.exp(-tau)), rtol=1e-6)
-    # LTE: S = B_nu(T)
-    assert np.isclose(S, planck(line.nu_ul, 70.4), rtol=1e-9)
+    assert np.isclose(I[0, 0], I_end[0, 0] * np.exp(-tau) + S * (1 - np.exp(-tau)), rtol=1e-6, atol=0.0)
+    # LTE: S = B_nu(T), to the rounding of the level energies in the data file
+    assert np.isclose(S, planck(line.nu_ul, 70.4), rtol=1e-5, atol=0.0)
 
 
 # --- formal solver --------------------------------------------------------------------
@@ -126,7 +126,8 @@ def test_no_populations_no_line():
 
 def test_optically_thin_column_of_a_constant_velocity_coma():
     molecule = hdo()
-    coma = coma_for(molecule, ncell=240)
+    Q = 1.5e26
+    coma = coma_for(molecule, q=Q, ncell=240)
     solver = SphericalFormalSolver(background_temperature=0.0)
     instrument = alma()
     spectrum = solver.solve(coma, molecule, instrument)
@@ -135,12 +136,12 @@ def test_optically_thin_column_of_a_constant_velocity_coma():
     x = coma.frac[0]                                   # LTE, isothermal: same in every cell
     b = sol.impact_parameter
     L = np.sqrt(1.0e9**2 - b**2)
-    N = 1.5e27 / (4 * np.pi * V) * (2 / b) * np.arctan(L / b)        # column density
+    N = Q / (4 * np.pi * V) * (2 / b) * np.arctan(L / b)        # column density
     expected = h * line.nu_ul / (4 * np.pi) * line.A_ul * x[line.level_upper] * N
     dnu = sol.frequency[1] - sol.frequency[0]
     got = sol.line_intensity.sum(axis=1) * dnu
     outer = b > 2.0e5                                  # where the line is thin
-    assert np.allclose(got[outer], expected[outer], rtol=5e-3)
+    assert np.allclose(got[outer], expected[outer], rtol=5e-3, atol=0.0)
     # flat-topped emission within the outflow velocity, nothing beyond it
     v = spectrum.velocity
     assert np.all(spectrum.flux_density[np.abs(v) > V + 1500] < 1e-6 * spectrum.flux_density.max())
@@ -406,3 +407,136 @@ def test_many_separate_lines_cost_no_pieces_and_change_nothing(monkeypatch):
     molecule = three_lines()
     assert_intensity_as_by_tracer(coma_for(molecule, ncell=20, r_outer=1.0e6), molecule, np.array([1.0e3, 5.0e3]))
     assert set(shapes) == {1, 4}
+
+
+# --- radiation reflected by the nucleus -----------------------------------------------
+
+class Surface(SphericalFormalSolver):
+    """Records what the nucleus sends out: the far end of the rays that were solved last."""
+
+    def _integrate(self, grid, rays, sigma, K, E, y, reach, boundary, intensity):
+        self.calls = getattr(self, "calls", 0) + 1
+        self.surface = boundary[0]
+        super()._integrate(grid, rays, sigma, K, E, y, reach, boundary, intensity)
+
+
+def reflecting_coma(molecule, emissivity, *, T_B=180.0, **options):
+    nucleus = Nucleus(radius=2.0e3, brightness_temperature=T_B, emissivity=emissivity)
+    return coma_for(molecule, ncell=40, r_outer=1.0e7, nucleus=nucleus, **options)
+
+
+def solve_surface(coma, molecule, nu, lines=None, **options):
+    solver = Surface(**options)
+    I, continuum = solver.intensity(coma, molecule, lines or molecule.transitions,
+                                    np.array([0.0, 1.0e3, 3.0e3]), nu)
+    return solver, I, continuum
+
+
+@pytest.mark.parametrize("emissivity", [0.0, 0.5, 0.9])
+def test_surface_under_an_opaque_isothermal_coma_sends_out_planck(emissivity):
+    """Kirchhoff: nucleus and gas at one temperature, and nothing of the sky gets through."""
+
+    molecule = three_lines(offsets=(0.0,))
+    coma = reflecting_coma(molecule, emissivity, T_B=150.0, T=150.0, q=1.0e33)
+    nu = NU_HDO * (1.0 - np.array([0.5 * V, V]) / c)           # seen from the surface the gas recedes
+    solver, _, continuum = solve_surface(coma, molecule, nu, molecule.transitions[:1])
+    assert np.allclose(solver.surface, planck(nu, 150.0), rtol=1e-4, atol=0.0)
+    assert np.all(continuum[0] < (emissivity + 0.02) * planck(nu, 150.0))
+
+
+def test_reflected_emission_is_part_of_the_line_and_red_shifted():
+    molecule = three_lines(offsets=(0.0,))
+    v = np.linspace(-1500.0, 1500.0, 301)                              # positive: receding
+    nu = NU_HDO * (1.0 - v / c)
+    coma = reflecting_coma(molecule, 0.5, q=1.0e26)                   # thin: the gas shows its velocity
+    solver, I, continuum = solve_surface(coma, molecule, nu, molecule.transitions[:1])
+    background = planck(nu, solver.background_temperature)
+    assert np.array_equal(continuum[0], 0.5 * planck(nu, 180.0) + 0.5 * background)
+    assert np.array_equal(continuum[2], background)                   # this ray misses the nucleus
+    added = solver.surface - continuum[0]
+    # from the surface the gas recedes at V cos(theta), between 0 and V
+    assert 0.3 * V < np.sum(v * added) / np.sum(added) < V
+    assert added[np.argmin(np.abs(v + V))] < 0.05 * added[np.argmin(np.abs(v - V))]
+
+    class Old(SphericalFormalSolver):
+        def _albedo(self, coma):
+            return 0.0
+
+    without, _ = Old().intensity(coma, molecule, molecule.transitions[:1], np.array([0.0, 1.0e3, 3.0e3]), nu)
+    assert np.array_equal(I[2], without[2])
+    assert np.all(I[:2] >= without[:2]) and np.max(I[0] - without[0]) > 0.1 * added.max()
+
+
+@pytest.mark.parametrize("n_sub", [1, 4])
+def test_surface_is_that_of_the_population_solve(n_sub):
+    molecule = three_lines(offsets=(0.0,))
+    line = molecule.transitions[0]
+    coma = reflecting_coma(molecule, 0.3, q=1.0e29)
+    grid = SortedGrid(coma, coma.inner_to_outer_indices())
+    state = line_state(coma, molecule, line)
+    order, tracer = grid.order, ShellRayTracer(n_sub=n_sub)
+    surface = NucleusBoundary.from_coma(coma, molecule, tracer, grid, state.sigma_v[order],
+                                        state.K[order, None], state.E[order, None])
+    y = surface.surface.y[5:-5]                                       # nodes of its table: no interpolation
+    nu = line.nu_ul * (1.0 + y / c)
+    solver, *_ = solve_surface(coma, molecule, nu, [line], n_sub=n_sub)
+    external, reflected, _ = surface.intensity(y, 0, planck(line.nu_ul, solver.background_temperature))
+    # the population solve takes the Planck functions at the line centre
+    thermal = coma.nucleus.thermal_intensity
+    expected = external + reflected + thermal(nu) - thermal(line.nu_ul)
+    assert np.allclose(solver.surface, expected, rtol=1e-6, atol=0.0)
+    assert reflected.max() > 0.01 * thermal(line.nu_ul)
+
+
+def test_lines_that_coincide_are_reflected_together():
+    """Two equal thick lines at one frequency light the surface like one line of twice the strength."""
+
+    molecule = coincident_line_molecule()
+    coma = reflecting_coma(molecule, 0.0, q=1.0e33)
+    nu = NU_HDO * (1.0 - np.array([0.5 * V]) / c)
+    both, first, second = (solve_surface(coma, molecule, nu, lines)[0].surface[0]
+                           for lines in (molecule.transitions[:2], molecule.transitions[:1],
+                                         molecule.transitions[1:2]))
+    assert min(first, second) * 0.99 < both < max(first, second) * 1.01
+
+
+def test_nothing_is_reflected_without_need():
+    molecule = three_lines(offsets=(0.0,))
+    nu = NU_HDO * (1.0 - np.linspace(-1.0e3, 1.0e3, 50) / c)
+    assert solve_surface(reflecting_coma(molecule, 0.9), molecule, nu)[0].calls == 2
+    assert solve_surface(reflecting_coma(molecule, 1.0), molecule, nu)[0].calls == 1       # black
+    assert solve_surface(reflecting_coma(molecule, 0.9, T_B=None), molecule, nu)[0].calls == 1
+    solver = Surface()
+    solver.intensity(reflecting_coma(molecule, 0.9), molecule, molecule.transitions, np.array([3.0e3]), nu)
+    assert solver.calls == 1                                                # no ray ends on the nucleus
+    far = NU_HDO * (1.0 + np.array([1.0e5, 2.0e5]) / c)                     # no line here
+    solver, I, continuum = solve_surface(reflecting_coma(molecule, 0.9), molecule, far)
+    assert np.array_equal(I, continuum)
+
+
+def test_directions_at_the_surface_are_enough(monkeypatch):
+    molecule = three_lines(offsets=(0.0,))
+    nu = NU_HDO * (1.0 - np.linspace(-1.0e3, 1.0e3, 100) / c)
+    coma = reflecting_coma(molecule, 0.0, q=1.0e29)
+    used = solve_surface(coma, molecule, nu)[0].surface
+    monkeypatch.setattr(formal_module, "N_SURFACE", 64)
+    assert np.max(np.abs(solve_surface(coma, molecule, nu)[0].surface - used)) < 1.0e-5 * used.max()
+
+
+@pytest.mark.parametrize("where", ["class", "subclass", "instance"])
+def test_a_replaced_boundary_is_all_that_leaves_the_surface(where, monkeypatch):
+    molecule = three_lines(offsets=(0.0,))
+    nu = NU_HDO * (1.0 - np.linspace(-1.0e3, 1.0e3, 50) / c)
+    coma = reflecting_coma(molecule, 0.5, q=1.0e29)
+    given = np.linspace(1.0, 2.0, nu.size) * planck(NU_HDO, 100.0)
+    boundary = lambda self, coma, hits, nu: np.broadcast_to(given, (hits.size, nu.size)).copy()
+    cls = Surface
+    if where == "class":
+        monkeypatch.setattr(SphericalFormalSolver, "boundary_intensity", boundary)
+    elif where == "subclass":
+        cls = type("User", (Surface,), {"boundary_intensity": boundary})
+    solver = cls()
+    if where == "instance":
+        solver.boundary_intensity = lambda *args: boundary(solver, *args)
+    solver.intensity(coma, molecule, molecule.transitions, np.array([0.0]), nu)
+    assert solver.calls == 1 and np.array_equal(solver.surface, given)

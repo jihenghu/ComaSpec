@@ -88,8 +88,9 @@ def test_isothermal_lte_coma_in_front_of_the_nucleus():
     tau = state.K[0] / (np.sqrt(2 * np.pi) * state.sigma_v[0]) * (D - R_N)
     assert 0.1 < tau < 20
     surface, gas = planck(line.nu_ul, 200.0), planck(line.nu_ul, 70.4)
-    assert np.isclose(I_end[0, 0], surface, rtol=1e-9)
-    assert np.isclose(I[0, 0], surface * np.exp(-tau) + gas * (1 - np.exp(-tau)), rtol=1e-6)
+    assert np.isclose(I_end[0, 0], surface, rtol=1e-9, atol=0.0)
+    # the level energies in the data file are rounded, so S = B_nu(T) to a few 1e-6
+    assert np.isclose(I[0, 0], surface * np.exp(-tau) + gas * (1 - np.exp(-tau)), rtol=1e-5, atol=0.0)
 
 
 def test_optically_thin_column_seen_from_inside():
@@ -106,7 +107,7 @@ def test_optically_thin_column_seen_from_inside():
     column = q / (4 * np.pi * V) * np.concatenate([
         [1 / R_N - 1 / D],                             # n ~ 1/r² from the nucleus to the observer
         (np.arctan(np.sqrt(D**2 - s**2) / s) + np.arctan(np.sqrt(R_OUT**2 - s**2) / s)) / s])
-    assert np.allclose(I.sum(axis=1) * 1.0e4, per_molecule * column, rtol=1e-2)
+    assert np.allclose(I.sum(axis=1) * 1.0e4, per_molecule * column, rtol=1e-2, atol=0.0)
 
 
 def test_solve_uses_the_distance_of_the_instrument():
@@ -168,12 +169,12 @@ def test_quadrature_matches_a_sum_over_the_sky(fwhm, offset):
     q = probe.sky_quadrature(r_min=R_N)
     b = q.impact_parameter
     assert np.all(np.diff(b) > 0) and np.all(b < D)
-    assert np.isclose(q.weight.sum(), sky_integral(probe, np.ones_like), rtol=1e-4)
-    assert np.isclose(q.weight.sum(), probe.beam.solid_angle, rtol=1e-3)
+    assert np.isclose(q.weight.sum(), sky_integral(probe, np.ones_like), rtol=1e-4, atol=0.0)
+    assert np.isclose(q.weight.sum(), probe.beam.solid_angle, rtol=1e-3, atol=0.0)
 
     def brightness(b):                                 # a bright nucleus in a 1/b coma
         return np.where(b < R_N, 3.0, R_N / np.maximum(b, R_N))
-    assert np.isclose(q.weight @ brightness(b), sky_integral(probe, brightness), rtol=1e-3)
+    assert np.isclose(q.weight @ brightness(b), sky_integral(probe, brightness), rtol=1e-3, atol=0.0)
 
 
 @pytest.mark.parametrize("fwhm, offset", CASES.values(), ids=CASES.keys())
@@ -184,7 +185,7 @@ def test_quadrature_converges_with_the_number_of_rays(fwhm, offset):
         q = probe.sky_quadrature(r_min=R_N, n_ray=n_ray)
         return q.weight @ np.where(q.impact_parameter < R_N, 3.0, R_N / q.impact_parameter)
     reference = flux(256)
-    assert np.isclose(flux(64), reference, rtol=1e-6)
+    assert np.isclose(flux(64), reference, rtol=1e-6, atol=0.0)
     assert abs(flux(64) - reference) <= abs(flux(8) - reference)
 
 

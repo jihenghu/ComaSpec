@@ -137,7 +137,7 @@ def test_error_beam():
     miro = MIROInstrument(distance=distance, spectral_windows=WINDOW, error_beam_fraction=f)
     q = miro.sky_quadrature(r_min=R_N)
     assert np.all(np.diff(q.impact_parameter) >= 0)
-    assert np.isclose(q.weight.sum(), miro.beam.solid_angle, rtol=1e-4)
+    assert np.isclose(q.weight.sum(), miro.beam.solid_angle, rtol=1e-4, atol=0.0)
 
 
 @pytest.mark.parametrize("options", [

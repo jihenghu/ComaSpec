@@ -241,7 +241,7 @@ def test_profile_is_gaussian_peak_for_a_static_layer():
         nu_ul=line.nu_ul, T=100.0, mass=molecule.mass
     )
     assert phi.shape == (1,)
-    assert np.allclose(phi, 1.0 / (np.sqrt(2.0 * np.pi) * sigma_nu))
+    assert np.allclose(phi, 1.0 / (np.sqrt(2.0 * np.pi) * sigma_nu), atol=0.0)
 
 
 def test_profile_width_scales_as_sqrt_temperature():
@@ -264,7 +264,7 @@ def test_profile_center_shifts_with_the_layer_velocity():
     static = make_optics(n_lower=[1.0e8], n_upper=[1.0e7], T=50.0, v=0.0).profile()
 
     assert at_rest_frequency[0] < static[0]
-    assert np.allclose(at_shifted_center, static)
+    assert np.allclose(at_shifted_center, static, atol=0.0)
 
 
 def test_profile_varies_layer_by_layer_with_the_velocity_field():
@@ -294,7 +294,7 @@ def test_emissivity_matches_definition():
     assert j_nu.shape == (2,)
     assert j_nu.dtype == np.float64
     assert j_nu.flags["C_CONTIGUOUS"]
-    assert np.allclose(j_nu, expected)
+    assert np.allclose(j_nu, expected, atol=0.0)
 
 
 def test_absorption_matches_definition():
@@ -309,7 +309,7 @@ def test_absorption_matches_definition():
     alpha = optics.absorption()
 
     kappa = optics.n_lower * line.B_lu - optics.n_upper * line.B_ul
-    assert np.allclose(alpha, _prefactor(line) * kappa * optics.profile())
+    assert np.allclose(alpha, _prefactor(line) * kappa * optics.profile(), atol=0.0)
     assert alpha.dtype == np.float64
     assert alpha.flags["C_CONTIGUOUS"]
 
@@ -369,7 +369,7 @@ def test_population_inversion_gives_negative_opacity_unclipped():
     assert np.isclose(
         kappa[0], optics.n_lower[0] * line.B_lu - optics.n_upper[0] * line.B_ul, rtol=1e-14
     )
-    assert np.isclose(alpha[0], _prefactor(line) * kappa[0] * optics.profile()[0], rtol=1e-14)
+    assert np.isclose(alpha[0], _prefactor(line) * kappa[0] * optics.profile()[0], rtol=1e-14, atol=0.0)
 
 
 def test_mixed_inversion_across_layers_keeps_both_signs():
@@ -444,7 +444,7 @@ def test_tau_supports_a_trailing_bin_axis():
     # Each frequency column is the same integral run independently.
     alpha = optics.absorption(nu=nu)
     for column in range(nu.size):
-        assert np.allclose(tau[:, column], optics.tau(alpha=alpha[:, column]))
+        assert np.allclose(tau[:, column], optics.tau(alpha=alpha[:, column]), atol=0.0)
 
 
 def test_tau_defaults_to_the_absorption_at_nu_ul():
@@ -486,7 +486,7 @@ def test_source_function_equals_emissivity_over_absorption():
     source = optics.source_function()
 
     assert isinstance(source, SourceFunction)
-    assert np.allclose(source.value, optics.emissivity() / optics.absorption())
+    assert np.allclose(source.value, optics.emissivity() / optics.absorption(), atol=0.0)
 
 
 def test_source_function_is_profile_independent():
@@ -504,8 +504,8 @@ def test_source_function_is_profile_independent():
         nu=line.nu_ul * (1.0 - 1.0e-6)
     )
 
-    assert np.allclose(at_rest, off_center)
-    assert np.allclose(source, off_center)
+    assert np.allclose(at_rest, off_center, atol=0.0)
+    assert np.allclose(source, off_center, atol=0.0)
 
 
 @pytest.mark.parametrize("temperature", [15.0, 75.0, 300.0])
@@ -525,7 +525,7 @@ def test_source_function_lte_limit_is_planck(temperature):
         source = optics.source_function()
 
         assert not source.any_degenerate
-        assert np.allclose(source.value, _planck(line, temperature), rtol=1.0e-12)
+        assert np.allclose(source.value, _planck(line, temperature), rtol=1.0e-12, atol=0.0)
 
 
 def test_source_function_increases_with_excitation():
@@ -577,7 +577,7 @@ def test_source_function_near_zero_opacity_is_finite_and_warning_free():
     assert source.degenerate[1]
     assert not source.degenerate[2]
     assert source.value[2] > 0.0
-    assert np.isclose(source.value[2], line.A_ul * optics.n_upper[2] / source.kappa[2])
+    assert np.isclose(source.value[2], line.A_ul * optics.n_upper[2] / source.kappa[2], atol=0.0)
 
 
 def test_source_function_empty_layer_is_degenerate_not_nan():
@@ -668,7 +668,7 @@ def test_excitation_temperature_and_source_function_agree_via_planck():
     t_ex = optics.excitation_temperature()
     source = optics.source_function()
 
-    assert np.allclose(source.value, _planck(optics.line, t_ex), rtol=1.0e-12)
+    assert np.allclose(source.value, _planck(optics.line, t_ex), rtol=1.0e-12, atol=0.0)
 
 
 # --- bundle -----------------------------------------------------------------
@@ -685,10 +685,10 @@ def test_evaluate_bundle_matches_the_individual_methods():
     result = optics.evaluate()
 
     assert isinstance(result, LineOpticsResult)
-    assert np.allclose(result.phi, optics.profile())
-    assert np.allclose(result.emissivity, optics.emissivity())
-    assert np.allclose(result.absorption, optics.absorption())
-    assert np.allclose(result.tau, optics.tau())
-    assert np.allclose(result.source_function, optics.source_function().value)
+    assert np.allclose(result.phi, optics.profile(), atol=0.0)
+    assert np.allclose(result.emissivity, optics.emissivity(), atol=0.0)
+    assert np.allclose(result.absorption, optics.absorption(), atol=0.0)
+    assert np.allclose(result.tau, optics.tau(), atol=0.0)
+    assert np.allclose(result.source_function, optics.source_function().value, atol=0.0)
     assert np.allclose(result.excitation_temperature, optics.excitation_temperature())
     assert not np.any(result.degenerate)
