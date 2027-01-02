@@ -228,8 +228,8 @@ def test_collision_data_interpolates_and_applies_detailed_balance():
         -(line.E_upper - line.E_lower) / (k_B * T)
     )
 
-    assert np.allclose(k_ul, expected_k_ul)
-    assert np.allclose(collisions.excitation_rate(T, line), expected_k_lu)
+    assert np.allclose(k_ul, expected_k_ul, atol=0.0)
+    assert np.allclose(collisions.excitation_rate(T, line), expected_k_lu, atol=0.0)
 
 
 def test_water_is_a_molecule_owning_levels_transitions_and_collisions():
@@ -241,7 +241,7 @@ def test_water_is_a_molecule_owning_levels_transitions_and_collisions():
     assert water.mass == m_h2o
     assert water.reduced_mass == m_h2o / 2.0
     assert [level.index for level in water.levels] == [0, 1]
-    assert np.allclose(water.energies, [line.E_lower, line.E_upper])
+    assert np.allclose(water.energies, [line.E_lower, line.E_upper], atol=0.0)
     assert np.allclose(water.degeneracies, [line.g_lower, line.g_upper])
     assert water.transitions == [line]
     assert water.get_transition("1_10-1_01") is line
@@ -269,26 +269,26 @@ def test_water_water_rate_matches_buffa_2000_equation_12():
     data = Water().collision_datasets[0]
     T = BUFFA2000_TEMPERATURES
     expected = 4.831e-13 * BUFFA2000_SIGMA_UL * 1.0e20 * np.sqrt(T) * 1.0e-6   # m^3 s^-1
-    assert np.allclose(data.deexcitation_rate(T), expected, rtol=5e-3)
+    assert np.allclose(data.deexcitation_rate(T), expected, rtol=5e-3, atol=0.0)
 
 
 def test_water_collision_sources():
     buffa = Water().collision_datasets[0]
     assert "Buffa" in buffa.source
     assert np.allclose(buffa.deexcitation_rate([5.0, 1000.0]),
-                       buffa.deexcitation_rate([100.0, 800.0]))   # held, not extrapolated
+                       buffa.deexcitation_rate([100.0, 800.0]), atol=0.0)   # held, not extrapolated
 
     fit = Water(collisions="buffa2000_fit").collision_datasets[0]
     T = np.array([5.0, 20.0, 150.0, 750.0])
     assert np.allclose(fit.deexcitation_rate(T),
-                       thermal_speed(T) * buffa2000_fit_cross_section(T), rtol=1e-3)
+                       thermal_speed(T) * buffa2000_fit_cross_section(T), rtol=1e-3, atol=0.0)
 
     # lee2011: the same power law (same sigma_0) with beta = -0.17.
     lee = Water(collisions="lee2011").collision_datasets[0]
     T = np.array([5.0, 20.0, 60.0, 300.0])
     expected = thermal_speed(T) * BUFFA2000_FIT_SIGMA_0 * (T / 100.0) ** LEE2011_BETA
-    assert np.allclose(lee.deexcitation_rate(T), expected, rtol=1e-3)
-    assert np.allclose(lee2011_cross_section(T) * thermal_speed(T), expected)
+    assert np.allclose(lee.deexcitation_rate(T), expected, rtol=1e-3, atol=0.0)
+    assert np.allclose(lee2011_cross_section(T) * thermal_speed(T), expected, atol=0.0)
 
     with pytest.raises(ValueError):
         Water(collisions="nope")
@@ -299,8 +299,8 @@ def test_buffa2000_seven_level_table():
     lamda = Lamda.parse("oh2o@daniel.dat").molecule()
     labels = {line.label for line in lamda.transitions if line.level_upper < 7}
     assert set(BUFFA2000_SEVEN_LEVEL_SIGMA) == labels and len(labels) == 9
-    assert np.allclose(BUFFA2000_SEVEN_LEVEL_SIGMA["1_1_0-1_0_1"], BUFFA2000_SIGMA_UL)
-    assert np.isclose(BUFFA2000_SEVEN_LEVEL_SIGMA["3_2_1-2_1_2"][0], 65.7e-20)
+    assert np.allclose(BUFFA2000_SEVEN_LEVEL_SIGMA["1_1_0-1_0_1"], BUFFA2000_SIGMA_UL, atol=0.0)
+    assert np.isclose(BUFFA2000_SEVEN_LEVEL_SIGMA["3_2_1-2_1_2"][0], 65.7e-20, atol=0.0)
     upto_400 = BUFFA2000_SEVEN_LEVEL_SIGMA["3_1_2-2_2_1"]
     assert np.all(np.isfinite(upto_400[:4])) and np.all(np.isnan(upto_400[4:]))
 
@@ -314,7 +314,7 @@ def test_lee2011_fits_are_log_log_least_squares():
         fit = linregress(np.log(BUFFA2000_TEMPERATURES[ok]), np.log(sigma[ok]))
         a, b = LEE2011_FITS[label]
         assert np.isclose(b, fit.slope, rtol=1e-10)
-        assert np.isclose(a, np.exp(fit.intercept), rtol=1e-10)
+        assert np.isclose(a, np.exp(fit.intercept), rtol=1e-10, atol=0.0)
     # the exponents span Lee et al.'s |b| = 0.17-0.89, to within the fit
     b = np.array([b for _, b in LEE2011_FITS.values()])
     assert -0.93 < b.min() < -0.85 and -0.18 < b.max() < -0.16
@@ -332,7 +332,7 @@ def test_seven_level_collisions():
         assert (data.level_upper, data.level_lower) == (line.level_upper, line.level_lower)
         assert np.array_equal(data.temperatures, POWER_LAW_TEMPERATURES)
         a, b = LEE2011_FITS[line.label]
-        assert np.allclose(data.deexcitation_rate(T), thermal_speed(T) * a * T**b, rtol=1e-3)
+        assert np.allclose(data.deexcitation_rate(T), thermal_speed(T) * a * T**b, rtol=1e-3, atol=0.0)
         # Buffa et al. eq. (12), C [cm^3 s^-1] = 4.831e-13 sigma [A^2] sqrt(T), within the fit error
         sigma = BUFFA2000_SEVEN_LEVEL_SIGMA[line.label]
         ok = np.isfinite(sigma)

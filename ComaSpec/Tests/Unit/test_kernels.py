@@ -312,7 +312,7 @@ def test_a_mechanism_that_brings_its_own_tables_is_used(cls, density, hdo):
     rates = OwnTable().evaluate(coma=coma, molecule=molecule, radiation_field=None)
     line = molecule.transitions[0]
     assert np.allclose(rates[:, line.level_upper, line.level_lower],
-                       1.0e-15 * density(coma), rtol=1.0e-14)
+                       1.0e-15 * density(coma), rtol=1.0e-14, atol=0.0)
 
 
 @pytest.mark.parametrize("cls", [LocalEscapeProbabilitySolver, SphericalLambdaSolver])
@@ -419,7 +419,7 @@ def test_a_replaced_nucleus_correction_is_called_with_coma_and_molecule(hdo):
             return np.full((coma.ncell, molecule.ntransition), 1.0e-15)
 
     plain, shifted = (cls().solve(*hdo).jBar for cls in (LocalEscapeProbabilitySolver, Shifted))
-    assert np.allclose(shifted, plain + 1.0e-15, rtol=1.0e-12)
+    assert np.allclose(shifted, plain + 1.0e-15, rtol=1.0e-12, atol=0.0)
 
 
 def test_disort_uses_a_replaced_line_state(hdo):

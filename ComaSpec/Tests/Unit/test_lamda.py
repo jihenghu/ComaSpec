@@ -183,7 +183,7 @@ def test_parser_reads_a_minimal_file_with_wrapped_temperatures(tmp_path):
     assert data.nu_ul[0] == pytest.approx(299.792458e9)
     table = data.collision_table("e-")
     assert np.array_equal(table.temperatures, [100.0, 1000.0, 10000.0])
-    assert np.allclose(table.k_ul, [[1e-13, 2e-13, 3e-13], [4e-13, 5e-13, 6e-13]])
+    assert np.allclose(table.k_ul, [[1e-13, 2e-13, 3e-13], [4e-13, 5e-13, 6e-13]], atol=0.0)
     molecule = data.molecule(collision_partners=("e-",))
     assert [d.partner for d in molecule.collision_datasets] == ["e-", "e-"]
 

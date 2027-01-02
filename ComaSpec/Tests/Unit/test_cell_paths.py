@@ -77,7 +77,7 @@ def test_lambda_times_source_plus_boundary_is_jbar(water):
     field, states = rt.solve(coma, water), rt.line_states(coma, water)
     assert np.all(states.K > 0.0)
     gas = np.einsum("ijt,jt->it", field.lambda_operator, states.E / states.K)
-    assert np.allclose(gas + field.metadata["boundary"], field.jBar, rtol=1.0e-12)
+    assert np.allclose(gas + field.metadata["boundary"], field.jBar, rtol=1.0e-12, atol=0.0)
 
 
 @pytest.mark.parametrize("case", ["black", "reflecting"])

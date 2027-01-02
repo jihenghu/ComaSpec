@@ -168,13 +168,12 @@ def test_stimulated_terms_scale_with_jbar_per_transition():
 
     for t, line in enumerate(molecule.transitions):
         lower, upper = line.level_lower, line.level_upper
-        assert np.allclose(emission[:, upper, lower], line.B_ul * jBar[:, t])
-        assert np.allclose(absorption[:, lower, upper], line.B_lu * jBar[:, t])
+        assert np.allclose(emission[:, upper, lower], line.B_ul * jBar[:, t], atol=0.0)
+        assert np.allclose(absorption[:, lower, upper], line.B_lu * jBar[:, t], atol=0.0)
         # the two are tied by g_lower B_lu = g_upper B_ul at the same jBar
         assert np.allclose(
             absorption[:, lower, upper] * line.g_lower,
-            emission[:, upper, lower] * line.g_upper,
-        )
+            emission[:, upper, lower] * line.g_upper, atol=0.0)
 
 
 def test_stimulated_terms_vanish_with_the_radiation_field():
@@ -208,7 +207,7 @@ def test_water_water_uses_the_tabulated_coefficient_at_the_gas_temperature():
 
     k_ul = np.interp(coma.gas_temperature, data.temperatures, data.k_ul)
     assert np.allclose(rates[:, line.level_upper, line.level_lower],
-                       coma.total_density * k_ul, rtol=1e-12)
+                       coma.total_density * k_ul, rtol=1e-12, atol=0.0)
 
 
 def test_water_water_falls_back_to_the_kinetic_cross_section_without_a_table():
@@ -222,7 +221,7 @@ def test_water_water_falls_back_to_the_kinetic_cross_section_without_a_table():
     for line in molecule.transitions:
         expected = coma.total_density * speed * line.sigma_ul
         assert np.allclose(rates[:, line.level_upper, line.level_lower], expected,
-                           rtol=1e-12)
+                           rtol=1e-12, atol=0.0)
 
 
 def test_water_water_scales_linearly_with_the_collider_density():
@@ -233,7 +232,7 @@ def test_water_water_scales_linearly_with_the_collider_density():
     thick = MolecularCollision().evaluate(
         coma=make_coma(n_tot=1.0e10), molecule=molecule, radiation_field=None)
     assert np.allclose(100.0 * thin[:, line.level_upper, line.level_lower],
-                       thick[:, line.level_upper, line.level_lower], rtol=1e-12)
+                       thick[:, line.level_upper, line.level_lower], rtol=1e-12, atol=0.0)
 
 
 def test_collisional_reverse_rates_obey_detailed_balance():
@@ -295,7 +294,7 @@ def test_electron_collisions_follow_the_born_dipole_model():
         16.0 * np.pi**2 * epsilon0 * h**2 * line.nu_ul**4)
     a = h * line.nu_ul / (2.0 * k_B * T_e)
     expected = coma.electron_density * 2.0 * speed * sigma_e * a * k0e(a)
-    assert np.allclose(rates[:, line.level_upper, line.level_lower], expected, rtol=1e-12)
+    assert np.allclose(rates[:, line.level_upper, line.level_lower], expected, rtol=1e-12, atol=0.0)
 
 
 def test_electron_collisions_prefer_a_tabulated_dataset():
@@ -310,7 +309,7 @@ def test_electron_collisions_prefer_a_tabulated_dataset():
         coma=coma, molecule=molecule, radiation_field=None)
     k_ul = np.interp(coma.electron_temperature, [100.0, 300.0], [1.0e-12, 3.0e-12])
     assert np.allclose(rates[:, line.level_upper, line.level_lower],
-                       coma.electron_density * k_ul, rtol=1e-12)
+                       coma.electron_density * k_ul, rtol=1e-12, atol=0.0)
 
 
 # --- solar pumping ----------------------------------------------------------
@@ -326,10 +325,10 @@ def test_solar_pumping_uses_transition_coefficients_diluted_as_r_h_squared():
     for line in molecule.transitions:
         up = (slice(None), line.level_lower, line.level_upper)
         down = (slice(None), line.level_upper, line.level_lower)
-        assert np.allclose(near[up], line.pump_lu_1au)
-        assert np.allclose(near[down], line.pump_ul_1au)
-        assert np.allclose(far[up], near[up] / 4.0)
-        assert np.allclose(far[down], near[down] / 4.0)
+        assert np.allclose(near[up], line.pump_lu_1au, atol=0.0)
+        assert np.allclose(near[down], line.pump_ul_1au, atol=0.0)
+        assert np.allclose(far[up], near[up] / 4.0, atol=0.0)
+        assert np.allclose(far[down], near[down] / 4.0, atol=0.0)
 
 
 def test_solar_pumping_requires_a_heliocentric_distance():
@@ -358,7 +357,7 @@ def test_omitting_a_mechanism_removes_only_its_own_rates():
     pumping = SolarPumping().evaluate(
         coma=coma, molecule=molecule, radiation_field=field)
 
-    assert np.allclose(complete - reduced, pumping)
+    assert np.allclose(complete - reduced, pumping, atol=0.0)
 
 
 def test_a_collision_free_list_contains_only_radiative_terms():
@@ -373,7 +372,7 @@ def test_a_collision_free_list_contains_only_radiative_terms():
     assert np.allclose(radiative[:, line.level_upper, line.level_lower],
                        line.A_ul + line.B_ul * jbar)
     assert np.allclose(radiative[:, line.level_lower, line.level_upper],
-                       line.B_lu * jbar)
+                       line.B_lu * jbar, atol=0.0)
 
 
 def test_builder_rejects_mechanism_classes_and_foreign_objects():
@@ -401,10 +400,10 @@ def test_matrix_encodes_in_rates_out_rates_and_normalization():
     for i in range(molecule.nlevel):
         if i == row:
             continue
-        assert np.allclose(system.matrix[:, i, i], -P[:, i, :].sum(axis=1))
+        assert np.allclose(system.matrix[:, i, i], -P[:, i, :].sum(axis=1), atol=0.0)
         for j in range(molecule.nlevel):
             if i != j:
-                assert np.allclose(system.matrix[:, i, j], P[:, j, i])
+                assert np.allclose(system.matrix[:, i, j], P[:, j, i], atol=0.0)
     assert np.allclose(system.matrix[:, row, :], 1.0)
     assert np.allclose(system.rhs[:, row], coma.total_density)
     assert np.allclose(np.delete(system.rhs, row, axis=1), 0.0)
@@ -516,7 +515,7 @@ def test_declared_photochemistry_enters_the_diagonal_and_the_right_hand_side():
         if i == row:
             continue                              # the normalization row is replaced
         assert np.allclose(chemical.matrix[:, i, i],
-                           plain.matrix[:, i, i] - molecule.photochemical_destruction[i])
+                           plain.matrix[:, i, i] - molecule.photochemical_destruction[i], atol=0.0)
         assert np.allclose(chemical.rhs[:, i], -molecule.photochemical_production[i])
     assert np.allclose(chemical.rhs[:, row], coma.total_density)
 
