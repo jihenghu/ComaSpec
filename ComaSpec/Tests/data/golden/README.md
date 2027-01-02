@@ -1,7 +1,7 @@
 # Golden results
 
 Results of the fixed models in `ComaSpec/Tests/golden_cases.py`, one `.npz` per
-case, computed with the model code of v1.0.0. `Tests/Integration/test_golden.py`
+case, computed with the model code of v1.0.0 unless the table says that it was replaced. `Tests/Integration/test_golden.py`
 runs every case again and compares, so a refactoring that changes a number fails.
 
 | case | what it covers |
@@ -12,11 +12,15 @@ runs every case again and compares, so a refactoring that changes a number fails
 | `lee2011_2p5au_local_ep` | the same at 2.5 AU |
 | `lee2011_1p3au_local_ep` | the same at 1.3 AU |
 | `lee2011_3p5au_spherical` | the same at 3.5 AU with the spherical Λ solver, 100 cells |
-| `atlas_hdo_lte` | HDO in 3I/ATLAS, 30 levels, 100 cells, LTE; ALMA 241.56 GHz |
-| `atlas_hdo_local_ep` | the same, non-LTE with Local EP (16 directions), thermalizing collisions and PSG pumping |
+| `atlas_hdo_lte` | HDO in 3I/ATLAS, 30 levels, 100 cells, LTE; ALMA 241.56 GHz. Replaced in #58 |
+| `atlas_hdo_local_ep` | the same, non-LTE with Local EP (16 directions), thermalizing collisions and PSG pumping. Replaced in #58 |
 | `reflecting_nucleus_local_ep` | seven-level ortho-H2O at 3.5 AU, 100 cells, nucleus of emissivity 0.9, Local EP; MIRO 557 GHz from 100 km |
 | `reflecting_nucleus_spherical` | the same with the spherical Λ solver |
 | `overlapping_methanol` | A-CH3OH near 241.8 GHz in LTE, two lines 1 kHz apart, optically thick; ALMA Band 6 |
+
+In #58 the radius along a ray near the nucleus became more accurate, which matters when the
+outer boundary is very far away. Only `result_flux_density` of the two `atlas_hdo_*` files changed,
+by 1.2e-10 and 1.4e-10 of the peak.
 
 ## Contents
 
@@ -27,7 +31,8 @@ spectra). When a test fails, the first group that differs shows where to look.
 (`model_commit`), the iteration tolerance and the Python, NumPy and SciPy versions.
 All files but the first three written (`reflecting_nucleus_*`, `overlapping_methanol`)
 also record the commit of `golden_cases.py` (`cases_commit`): 6426075 for
-`atlas_hdo_local_ep` and 15591e5 for the others, both reachable through pull request #38. The `model_commit` of those
+`atlas_hdo_local_ep` and 15591e5 for the others, both reachable through pull request #38,
+as first written. The `model_commit` of those
 three is 2669a0c, which differs from the v1.0.0 tag only in `ComaSpec/data/lamda/README.md`.
 
 The spectra of the `lee2011_*` cases are `(view, channel)`: the three distances on the
