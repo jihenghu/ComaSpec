@@ -20,6 +20,13 @@ nucleus, which sends ``epsilon B_nu(T_B) + (1 - epsilon) B_nu(T_bg)`` when it
 has a brightness temperature (the coma emission it reflects is neglected) and
 otherwise only blocks the coma behind it.
 
+The rays and the projected velocity along them are made once per solution, for the
+shells each ray really crosses (kernels in `Kernels/ShellRays.py`). Where only one
+line contributes, a whole shell counts as one piece: ``S = E/K`` is constant in it,
+so the sum over its pieces is the same. Overlapping lines need the pieces, because
+their mixture changes along the shell. If a method of the tracer was replaced, in a
+subclass or otherwise, the rays are traced by calling it, block by block.
+
 Each line is evaluated only where ``|y| <= v_max + 6 sigma + |Δv|`` and the
 frequencies are processed `block` at a time, so a wide window with many lines
 costs in proportion to the frequencies the lines actually cover.
@@ -29,9 +36,44 @@ from __future__ import annotations
 
 import numpy as np
 
+from ..Kernels import ShellRays as kernels
+from ..Utils.Backend import NUMPY
 from .FormalRTSolver import FormalRTSolver
 from .RTSolver import T_CMB, common_width, line_states, planck
-from .ShellRays import ShellRayTracer, SortedGrid
+from .ShellRays import ShellRayTracer, SortedGrid, library_tracer
+
+
+def crossed_shells(rb, rays):
+    """The shell crossings of `ShellRayTracer.observer_rays`, as `(ray, shell, s_a, s_b, table)`.
+
+    The first four have one entry per crossing: the ray, the shell (inside out) and the
+    distances from the receiving point between which the ray is in it. Crossings are ordered by
+    ray, then outwards along the ray. `table (nray, nslot)` holds the crossings of each ray,
+    filled up with the number of crossings. All depend on the grid and the rays only.
+    """
+
+    r_i, b2, hits = rays["r_i"], rays["b2"][:, None], rays["hits"][:, None]
+    closest = rays["s_c"][:, None]
+    half = np.sqrt(np.maximum(rb**2 - b2, 0.0))            # half chord inside each boundary
+    half_in = np.sqrt(np.maximum(np.minimum(rb, r_i) ** 2 - b2, 0.0))    # not beyond the observer
+    entered = rb[1:] ** 2 > b2                             # the shell reaches down to the ray
+    passed = rb[:-1] ** 2 > b2                             # and the ray continues inside it
+    # inwards, to the inner boundary of the shell, or through to its far side
+    near_a = np.maximum(closest - half_in[:, 1:], 0.0)
+    near_b = np.where(passed, np.maximum(closest - half_in[:, :-1], 0.0), closest + half[:, 1:])
+    near = entered & (near_b > near_a)          # shells behind the observer have length zero
+    # outwards again, unless the ray ended on the nucleus
+    far = passed & ~hits
+
+    ncell = rb.size - 1
+    along = np.concatenate([np.arange(ncell)[::-1], np.arange(ncell)])
+    ray, slot = np.nonzero(np.concatenate([near[:, ::-1], far], axis=1))
+    s_a = np.concatenate([near_a[:, ::-1], closest + half[:, :-1]], axis=1)[ray, slot]
+    s_b = np.concatenate([near_b[:, ::-1], closest + half[:, 1:]], axis=1)[ray, slot]
+    position = np.arange(ray.size) - np.searchsorted(ray, ray)
+    table = np.full((b2.size, int(position.max()) + 1), ray.size)
+    table[ray, position] = np.arange(ray.size)
+    return ray, along[slot], s_a, s_b, table
 
 
 class SphericalFormalSolver(FormalRTSolver):
@@ -61,12 +103,48 @@ class SphericalFormalSolver(FormalRTSolver):
         intensity = boundary.copy()
         reach = self.velocity_reach(coma, molecule)
         y = np.stack([self.sample_velocity(line, nu) for line in lines])   # (nline, nnu)
+        integrate = self._integrate if library_tracer(self.tracer) else self._integrate_by_tracer
+        integrate(grid, rays, sigma, K, E, y, reach, boundary, intensity)
+        return intensity, boundary
+
+    def _integrate(self, grid, rays, sigma, K, E, y, reach, boundary, intensity):
+        """Write the intensity at every frequency that a line reaches into `intensity`."""
+
+        ray, shell, s_a, s_b, table = crossed_shells(grid.rb, rays)
+        s = s_a[:, None] + (s_b - s_a)[:, None] * (np.arange(self.n_sub + 1) / self.n_sub)
+        start = (rays["r_i"] * rays["eta"])[ray, None]
+        u = kernels.projected_velocity(s, start, rays["r_i"] ** 2, grid.r, grid.v, NUMPY)
+        ds = np.diff(s, axis=1)
+        sigma, K, E = sigma[shell], K[:, shell, None, None], E[:, shell, None, None]
+
+        inside = np.abs(y) <= reach                                        # (nline, nnu)
+        count = inside.sum(axis=0)
+        # the sum over the pieces of a shell is exact for one line, if it absorbs
+        merged = (count == 1) if np.all(K >= 0.0) else np.zeros(count.size, bool)
+        for columns, merge in ((np.flatnonzero(merged), True),
+                               (np.flatnonzero((count > 0) & ~merged), False)):
+            for first in range(0, columns.size, self.block):
+                cols = columns[first:first + self.block]
+                dtau = np.zeros((ray.size, 1 if merge else self.n_sub, cols.size))
+                emission = np.zeros_like(dtau)
+                for t in np.flatnonzero(inside[:, cols].any(axis=1)):
+                    here = inside[t, cols]
+                    D = kernels.piece_profile(u, ds, y[t, cols][here], sigma, NUMPY)
+                    if merge:
+                        D = D.sum(axis=1, keepdims=True)
+                    dtau[:, :, here] += K[t] * D
+                    emission[:, :, here] += E[t] * D
+                intensity[:, cols] = kernels.ray_intensity(dtau, emission, table, boundary[:, cols], NUMPY)
+
+    def _integrate_by_tracer(self, grid, rays, sigma, K, E, y, reach, boundary, intensity):
+        """As `_integrate`, by calling `profile_path` and `transfer` of the tracer."""
+
         active = np.flatnonzero((np.abs(y) <= reach).any(axis=0))
         nray = rays["s_c"].size
         for start in range(0, active.size, self.block):
             cols = active[start:start + self.block]
             dtau = emission = None
-            for t in range(len(lines)):
+            for t in range(y.shape[0]):
                 inside = np.abs(y[t, cols]) <= reach
                 if not inside.any():
                     continue
@@ -78,7 +156,6 @@ class SphericalFormalSolver(FormalRTSolver):
                 dtau[:, :, inside] += K[t][shell][..., None] * D
                 emission[:, :, inside] += E[t][shell][..., None] * D
             intensity[:, cols], _, _ = self.tracer.transfer(dtau, emission, boundary[:, cols])
-        return intensity, boundary
 
     def boundary_intensity(self, coma, hits, nu):
         """`I_end (nray, nnu)`: the background, or the nucleus continuum on rays that hit it."""

@@ -33,6 +33,8 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from ..Core.Observer import Observer
+from ..Kernels import Instruments as kernels
+from ..Utils.Backend import NUMPY
 from ..Utils.Validation import ValidationError, as_float64_c
 from .BeamPattern import BeamPattern
 from .SpectralWindow import SpectralWindow
@@ -169,7 +171,7 @@ class Instrument(Observer, ABC):
                                   f"quadrature has {quadrature.nray}")
         if continuum is not None:
             intensity = intensity - np.asarray(continuum, dtype=np.float64)
-        return quadrature.weight @ intensity
+        return kernels.beam_flux(quadrature.weight, intensity, NUMPY)
 
     # --- windows ---------------------------------------------------------------
     def spectral_window(self, window=None):

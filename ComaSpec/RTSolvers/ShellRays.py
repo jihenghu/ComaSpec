@@ -338,11 +338,13 @@ class SortedGrid:
         return np.interp(R, self.r, self.v)
 
 
-#: The methods whose work `NucleusPaths` does for all cells at once without calling them, as
-#: defined above. A method used for the nucleus term cell by cell belongs in this list.
+#: The methods whose work `NucleusPaths` and `SphericalFormalSolver` do with kernels, without
+#: calling them, as defined above. A method used for the nucleus term cell by cell, or for the
+#: formal solution crossing by crossing, belongs in this list.
 _LIBRARY_METHODS = [
     (cls, name, vars(cls)[name]) for cls, names in (
-        (ShellRayTracer, ("rays", "receiving_nodes", "profile_path", "surface_incidence")),
+        (ShellRayTracer, ("rays", "receiving_nodes", "profile_path", "surface_incidence",
+                          "observer_rays", "transfer")),
         (NucleusBoundary, ("__init__", "from_coma", "intensity")),
         (SurfaceField, ("__init__", "at")),
         (SortedGrid, ("velocity",)),
@@ -355,5 +357,15 @@ def class_method_replaced():
     return any(vars(cls).get(name) is not method for cls, name, method in _LIBRARY_METHODS)
 
 
+def library_tracer(tracer):
+    """Whether `tracer` is a `ShellRayTracer` with no method replaced, which the kernels reproduce.
+
+    Not for a subclass, nor if a method was replaced on the tracer or on one of the classes above.
+    """
+
+    return (type(tracer) is ShellRayTracer and not class_method_replaced() and not any(
+        callable(getattr(ShellRayTracer, name, None)) for name in vars(tracer)))
+
+
 __all__ = ["NucleusBoundary", "ShellRayTracer", "SortedGrid", "SurfaceField",
-           "class_method_replaced"]
+           "class_method_replaced", "library_tracer"]

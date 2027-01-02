@@ -42,6 +42,8 @@ from types import MappingProxyType
 import numpy as np
 
 from ..Results.Spectrum import Spectrum
+from ..Kernels import Instruments as kernels
+from ..Utils.Backend import NUMPY
 from ..Utils.Constants import c, k_B
 from ..Utils.Units import ARCSEC
 from ..Utils.Validation import ValidationError
@@ -174,7 +176,7 @@ class MIROInstrument(Instrument):
         nu = np.asarray(nu, dtype=np.float64)
         W, info = window.channel_weights(nu)
         to_kelvin = c**2 / (2.0 * k_B * nu**2) / self.beam.solid_angle
-        tb = W @ (to_kelvin * self.beam_flux(intensity, quadrature))
+        tb = kernels.channel_average(W, to_kelvin * self.beam_flux(intensity, quadrature), NUMPY)
         ta_continuum = None
         if boundary is not None:
             flux = self.beam_flux(boundary, quadrature)
@@ -182,7 +184,7 @@ class MIROInstrument(Instrument):
                 # sky beyond the coma: the background, as on the outermost ray
                 beyond = self.beam.solid_angle - quadrature.weight.sum()
                 flux = flux + beyond * np.asarray(boundary)[-1]
-            ta_continuum = self.beam_efficiency * (W @ (to_kelvin * flux))
+            ta_continuum = self.beam_efficiency * kernels.channel_average(W, to_kelvin * flux, NUMPY)
         info.update({
             "instrument": type(self).__name__,
             "spectral_window": window.name,
