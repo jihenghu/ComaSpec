@@ -64,15 +64,17 @@ def outward_pieces(R_N, eta, rb, fractions, xp):
     return _split(s[:, :-1], s[:, 1:], fractions, xp)
 
 
-def projected_velocity(s, start, r2, r, v, xp):
-    """Gas velocity along the photon's direction, ``u = -v(R) (r_i eta + s)/R``, at the distance `s`.
+def projected_velocity(x, b2, r, v, xp):
+    """Gas velocity along the photon's direction, ``u = -v(R) x/R`` with ``R = sqrt(b^2 + x^2)``.
 
-    `start` is ``r_i eta`` and `r2` is ``r_i^2``, so ``R = sqrt(r_i^2 + 2 r_i eta s + s^2)``; `v` is linear
-    between the cell radii `r` and constant beyond them.
+    ``x = r_i eta + s`` is the distance along the ray from its point of closest approach, `b2` the
+    square of the impact parameter. ``R^2 = r_i^2 + 2 r_i eta s + s^2`` is the same number, but near the
+    nucleus it is a small difference of large ones when ``r_i`` is large. `v` is linear between the
+    cell radii `r` and constant beyond them.
     """
 
-    R = xp.sqrt(xp.maximum(r2 + 2.0 * start * s + s**2, 0.0))
-    return -xp.interp(R, r, v) * (start + s) / R
+    R = xp.sqrt(b2 + x**2)
+    return -xp.interp(R, r, v) * x / R
 
 
 def shell_profile(s_a, s_b, r_i, eta, y, r, v, sigma_v, xp):
@@ -89,9 +91,9 @@ def shell_profile(s_a, s_b, r_i, eta, y, r, v, sigma_v, xp):
     """
 
     start = (r_i * eta)[..., None, None]
-    r2 = (r_i**2)[..., None, None]
-    u_a = projected_velocity(s_a, start, r2, r, v, xp)
-    u_b = projected_velocity(s_b, start, r2, r, v, xp)
+    b2 = (r_i**2 * (1.0 - eta**2))[..., None, None]
+    u_a = projected_velocity(start + s_a, b2, r, v, xp)
+    u_b = projected_velocity(start + s_b, b2, r, v, xp)
     width = sigma_v[:, None]
     du = u_b - u_a
     still = xp.abs(du) < 1.0e-4 * width
@@ -139,7 +141,7 @@ def ray_intensity(dtau, emission, table, I_end, xp):
 
     nray, nslot = table.shape
     _, npiece, ny = dtau.shape
-    empty = 0.0 * dtau[:1]
+    empty = xp.zeros((1, npiece, ny))      # not `0 * dtau`, which would spread a NaN to other rays
 
     def along_rays(a):
         return xp.take(xp.concatenate([a, empty], axis=0), table, axis=0).reshape(

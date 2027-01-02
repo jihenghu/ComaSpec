@@ -64,7 +64,7 @@ NAMES = (
     # reductions, scans and products
     "all", "any", "cumsum", "einsum", "sum",
     # building and gathering
-    "concatenate", "eye", "gradient", "stack", "take", "take_along_axis",
+    "concatenate", "eye", "gradient", "stack", "take", "take_along_axis", "zeros",
     # add_at(values, index, size): add column k of `values (n, k)` into column index[k] of an
     # array `(n, size)` of zeros; the replacement for ``out[:, index] += values``
     "add_at",

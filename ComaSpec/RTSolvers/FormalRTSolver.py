@@ -100,9 +100,15 @@ class FormalRTSolver(ABC):
                 if line.nu_ul * (1.0 - reach / c) <= hi and line.nu_ul * (1.0 + reach / c) >= lo]
 
     def velocity_reach(self, coma, molecule):
-        """Largest ``|y|`` [m s^-1] at which a line still emits: outflow, wings, offset."""
+        """Largest ``|y|`` [m s^-1] at which a line still emits: outflow, wings, offset.
 
-        sigma = GaussianLineProfile.sigma_v(T=coma.gas_temperature, mass=molecule.mass)
+        The wings are those of the widest line of the molecule, turbulence included.
+        """
+
+        turbulence = max((getattr(line.line_profile, "sigma_v_turb", 0.0) or 0.0
+                          for line in molecule.transitions), default=0.0)
+        sigma = GaussianLineProfile.sigma_v(T=coma.gas_temperature, mass=molecule.mass,
+                                            sigma_v_turb=turbulence)
         return float(np.max(np.abs(coma.radial_velocity)) + PROFILE_REACH * np.max(sigma)
                      + abs(self.velocity_offset))
 

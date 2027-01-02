@@ -52,12 +52,13 @@ def crossed_shells(rb, rays):
     filled up with the number of crossings. All depend on the grid and the rays only.
     """
 
-    r_i, b2, hits = rays["r_i"], rays["b2"][:, None], rays["hits"][:, None]
+    r_i, b, hits = rays["r_i"], np.sqrt(rays["b2"])[:, None], rays["hits"][:, None]
+    half_chord = lambda R: np.sqrt(np.maximum((R - b) * (R + b), 0.0))
     closest = rays["s_c"][:, None]
-    half = np.sqrt(np.maximum(rb**2 - b2, 0.0))            # half chord inside each boundary
-    half_in = np.sqrt(np.maximum(np.minimum(rb, r_i) ** 2 - b2, 0.0))    # not beyond the observer
-    entered = rb[1:] ** 2 > b2                             # the shell reaches down to the ray
-    passed = rb[:-1] ** 2 > b2                             # and the ray continues inside it
+    half = half_chord(rb)                                  # half chord inside each boundary
+    half_in = half_chord(np.minimum(rb, r_i))              # not beyond the observer
+    entered = rb[1:] > b                                   # the shell reaches down to the ray
+    passed = rb[:-1] > b                                   # and the ray continues inside it
     # inwards, to the inner boundary of the shell, or through to its far side
     near_a = np.maximum(closest - half_in[:, 1:], 0.0)
     near_b = np.where(passed, np.maximum(closest - half_in[:, :-1], 0.0), closest + half[:, 1:])
@@ -71,7 +72,7 @@ def crossed_shells(rb, rays):
     s_a = np.concatenate([near_a[:, ::-1], closest + half[:, :-1]], axis=1)[ray, slot]
     s_b = np.concatenate([near_b[:, ::-1], closest + half[:, 1:]], axis=1)[ray, slot]
     position = np.arange(ray.size) - np.searchsorted(ray, ray)
-    table = np.full((b2.size, int(position.max()) + 1), ray.size)
+    table = np.full((b.size, int(position.max()) + 1), ray.size)
     table[ray, position] = np.arange(ray.size)
     return ray, along[slot], s_a, s_b, table
 
@@ -111,21 +112,21 @@ class SphericalFormalSolver(FormalRTSolver):
         """Write the intensity at every frequency that a line reaches into `intensity`."""
 
         ray, shell, s_a, s_b, table = crossed_shells(grid.rb, rays)
-        s = s_a[:, None] + (s_b - s_a)[:, None] * (np.arange(self.n_sub + 1) / self.n_sub)
-        start = (rays["r_i"] * rays["eta"])[ray, None]
-        u = kernels.projected_velocity(s, start, rays["r_i"] ** 2, grid.r, grid.v, NUMPY)
+        n_sub = self.tracer.n_sub
+        s = s_a[:, None] + (s_b - s_a)[:, None] * (np.arange(n_sub + 1) / n_sub)
+        u = kernels.projected_velocity(s - rays["s_c"][ray, None], rays["b2"][ray, None],
+                                       grid.r, grid.v, NUMPY)
         ds = np.diff(s, axis=1)
         sigma, K, E = sigma[shell], K[:, shell, None, None], E[:, shell, None, None]
 
         inside = np.abs(y) <= reach                                        # (nline, nnu)
         count = inside.sum(axis=0)
-        # the sum over the pieces of a shell is exact for one line, if it absorbs
-        merged = (count == 1) if np.all(K >= 0.0) else np.zeros(count.size, bool)
-        for columns, merge in ((np.flatnonzero(merged), True),
-                               (np.flatnonzero((count > 0) & ~merged), False)):
+        # for one line the sum over the pieces of a shell is exact (K is never negative)
+        for columns, merge in ((np.flatnonzero(count == 1), True),
+                               (np.flatnonzero(count > 1), False)):
             for first in range(0, columns.size, self.block):
                 cols = columns[first:first + self.block]
-                dtau = np.zeros((ray.size, 1 if merge else self.n_sub, cols.size))
+                dtau = np.zeros((ray.size, 1 if merge else n_sub, cols.size))
                 emission = np.zeros_like(dtau)
                 for t in np.flatnonzero(inside[:, cols].any(axis=1)):
                     here = inside[t, cols]
