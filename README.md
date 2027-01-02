@@ -16,7 +16,7 @@ backend with gradients is planned for version 2.0.
 
 ## Status
 
-Version 1.1.0. The v1 radiative-transfer core:
+Version 1.2.0. The v1 radiative-transfer core:
 
 ```
 Coma → Molecule/MolecularLine → LineProfile → Rates → RT (Local EP / SphericalLambdaSolver)
@@ -31,12 +31,12 @@ photodestruction rates; the Buffa et al. (2000) water-collision table is in
 `Spectroscopy/WaterCollisionRates.py`. The design rules live in the
 [design spec](https://github.com/jihenghu/ComaSpec/blob/529ae27/ComaSpec-project-design-spec-v2.md).
 
+The formulas are pure functions in `ComaSpec/Kernels/`, written so that they can also run on
+JAX; version 1.2 completed this. Cell-by-cell code remains for the optional DISORT
+cross-check and for a ray tracer that you replace with your own.
+
 Planned:
 
-* **1.2**: the formulas of the formal solution and of the spherical Λ solver also move
-  into pure functions (`ComaSpec/Kernels/`) that can run on NumPy or JAX. Version 1.1 did
-  this for the rest. The user interface stays the same, and the results agree with 1.0.0
-  to about 1e-10.
 * **2.0**: an optional JAX backend, gradients of the spectrum, and parameter retrieval
   with emcee or PyMC. The JAX and PyMC parts will need Python 3.12; the rest stays on
   Python ≥ 3.9. See [the planned interface](#planned-for-version-20-jax-gradients-and-retrieval).
@@ -260,9 +260,10 @@ ComaSpec/         the package
   Populations/    StatisticalEquilibriumSolver, NonLTESolver
   Instruments/    beam pattern, spectral window, ALMA, MIRO
   Results/        MeanRadiationField, NonLTESolution, FormalSolution, Spectrum
-  Kernels/        the formulas as pure functions, for NumPy or JAX (to be completed in 1.2)
+  Kernels/        the formulas as pure functions, for NumPy now and JAX in 2.0
   Utils/          Backend (the array functions kernels may call), constants, units, validation
   Tests/          Unit / Integration / Benchmarks, and the stored results of 1.0.0
+                  (two HDO spectra were replaced in 1.2)
   data/           LAMDA, PSG pumping and photodestruction-rate files
 examples/         tutorials, solver validation, paper reproductions
 ```
